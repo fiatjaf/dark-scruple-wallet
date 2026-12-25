@@ -1,0 +1,25 @@
+# /etc/systemd/system/dark-scruple-lightd.service
+[Unit]
+Description=Light server for dark scruple wallets
+# The scruple node, whose RPC cookie this has to read
+After=network-online.target scruple.service
+Wants=network-online.target
+
+[Service]
+User=dark-scruple
+# To read the cookie, add this user to the group of the scruple node's user
+ExecStart=/usr/local/bin/dark-scruple-lightd \
+    --datadir /var/lib/dark-scruple-lightd \
+    --listen 127.0.0.1:4180 \
+    --scruple-datadir /var/lib/scruple
+StateDirectory=dark-scruple-lightd
+# It exits when it cannot go on, for example after scruple's database changed
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

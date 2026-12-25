@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Dark Scruple
+Comment=Private payments on the dark scruple sidechain
+Exec=dark-scruple-wallet
+Icon=dark-scruple-wallet
+Categories=Office;Finance;
+Terminal=false

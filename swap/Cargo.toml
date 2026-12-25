@@ -1,0 +1,42 @@
+[package]
+name = "dsw_swap"
+description = "Swaps dark scruple coins and Lightning sats, like ../swap-market"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+# Lightning, over Ark. Android has no certificates that rustls could read.
+bark-wallet = { version = "0.9.3", default-features = false, features = ["native", "rand", "sqlite-bundled", "tls-webpki-roots"] }
+const-hex = { workspace = true, features = ["serde"] }
+dark_scruple_types.workspace = true
+dsw_core.workspace = true
+iroh = { version = "1.7", default-features = false, features = ["tls-ring"] }
+nostr-sdk = { version = "0.45.7", default-features = false, features = ["ring", "rustls-tls-webpki-roots"] }
+parking_lot.workspace = true
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time"] }
+tracing.workspace = true
+ureq.workspace = true
+zeroize.workspace = true
+
+# For the escrow and its keys, whose source is in ../swap-market
+blake2b_simd = "1.0.3"
+blake3 = "1.4.1"
+borsh = "1.3.1"
+frost-rerandomized = { version = "3.0.0", default-features = false, features = ["serialization"] }
+getrandom = "0.4"
+pasta_curves = "0.6.4"
+rand = { workspace = true, features = ["chacha"] }
+rand_core_06 = { package = "rand_core", version = "0.6", default-features = false, features = ["getrandom"] }
+sha2 = "0.10.9"
+
+[dev-dependencies]
+nostr-sdk = { version = "0.45.7", default-features = false, features = ["local-relay"] }
+reddsa = { version = "0.6.1", default-features = false }
+temp-dir.workspace = true
+tracing-subscriber = { workspace = true, features = ["env-filter"] }
