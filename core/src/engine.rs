@@ -218,7 +218,7 @@ impl Engine {
         check_network(&info)?;
         {
             let mut state = self.0.state.lock();
-            check_chain(state.wallet()?, &info)?;
+            check_chain(state.wallet()?.chain_id(), &info)?;
             // The sync thread connects to it
             state.info = None;
             state.status = None;
@@ -383,15 +383,18 @@ impl Engine {
     pub fn rescan(&self) -> anyhow::Result<()> {
         let client = self.0.client();
         let info = client.info()?;
-        let birthday = match self.0.state.lock().wallet()?.birthday() {
-            Some(height) => Birthday::Height(height),
-            None => self.0.birthday,
+        let (status, birthday) = {
+            let mut state = self.0.state.lock();
+            let wallet = state.wallet()?;
+            (check_chain(wallet.chain_id(), &info)?, wallet.birthday())
         };
-        let start = client.tree(birthday)?;
+        let start = match (status, birthday) {
+            (ChainStatus::Replaced, _) => None,
+            (_, Some(height)) => client.tree(Birthday::Height(height))?,
+            (_, None) => client.tree(self.0.birthday)?,
+        };
         let mut state = self.0.state.lock();
-        let wallet = state.wallet()?;
-        check_chain(wallet, &info)?;
-        wallet.restart(&info.chain(), start)?;
+        state.wallet()?.restart(&info.chain_id, start)?;
         drop(state);
         self.0.publish()
     }
@@ -403,15 +406,31 @@ impl Drop for Engine {
     }
 }
 
+/// How the chain of a server relates to that of the wallet
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ChainStatus {
+    /// The wallet was not used with any chain yet
+    New,
+    Same,
+    /// The wallet was used with the blockchain that this one replaced
+    Replaced,
+}
+
 /// Notes of one chain do not exist on another
-fn check_chain(wallet: &Wallet, info: &Info) -> anyhow::Result<()> {
-    anyhow::ensure!(
-        wallet.chain_id().is_empty() || wallet.chain_id() == info.chain(),
-        "This server is for another chain ({}, but the wallet uses {})",
-        info.chain(),
-        wallet.chain_id()
-    );
-    Ok(())
+fn check_chain(chain_id: &str, info: &Info) -> anyhow::Result<ChainStatus> {
+    if chain_id.is_empty() {
+        Ok(ChainStatus::New)
+    } else if chain_id == info.chain_id {
+        Ok(ChainStatus::Same)
+    } else if chain_id == info.replaced_chain() {
+        Ok(ChainStatus::Replaced)
+    } else {
+        anyhow::bail!(
+            "This server is for another chain ({}, but the wallet uses \
+             {chain_id})",
+            info.chain_id
+        )
+    }
 }
 
 impl State {
@@ -478,14 +497,16 @@ impl Shared {
             || self.is_running() && self.client.lock().url() == url;
         let info = client.info()?;
         check_network(&info)?;
-        let is_new = {
-            let mut state = self.state.lock();
-            check_chain(state.wallet()?, &info)?;
-            state.wallet()?.chain_id().is_empty()
+        let status =
+            check_chain(self.state.lock().wallet()?.chain_id(), &info)?;
+        let start = match status {
+            ChainStatus::New => Some(client.tree(self.birthday)?),
+            // The birthday was that of the old blockchain
+            ChainStatus::Replaced => Some(None),
+            ChainStatus::Same => None,
         };
-        if is_new {
-            let start = client.tree(self.birthday)?;
-            self.state.lock().wallet()?.restart(&info.chain(), start)?;
+        if let Some(start) = start {
+            self.state.lock().wallet()?.restart(&info.chain_id, start)?;
         }
         self.state.lock().info = Some(info);
         let mut revision = None;
@@ -723,7 +744,9 @@ fn activity(wallet: &Wallet, entry: &Entry, tip: Option<u32>) -> Activity {
 
 #[cfg(test)]
 mod tests {
-    use super::Snapshot;
+    use dsw_proto::{API_VERSION, Info};
+
+    use super::{ChainStatus, Snapshot, check_chain};
 
     #[test]
     fn a_new_block_is_not_catching_up() {
@@ -740,5 +763,22 @@ mod tests {
         assert!(at(Some(10), None).is_catching_up());
         // Swaps are stricter
         assert!(!at(Some(10), Some(11)).is_synced());
+    }
+
+    #[test]
+    fn wallets_move_to_the_chain_that_replaced_theirs() {
+        let info = Info {
+            api_version: API_VERSION,
+            chain_id: "aa".to_owned(),
+            network: "testnet".to_owned(),
+            slot: 1,
+        };
+        let check = |chain_id| check_chain(chain_id, &info).ok();
+        assert_eq!(check(""), Some(ChainStatus::New));
+        assert_eq!(check("aa"), Some(ChainStatus::Same));
+        assert_eq!(check("testnet/1"), Some(ChainStatus::Replaced));
+        for other in ["bb", "testnet/0", "mainnet/1"] {
+            assert_eq!(check(other), None);
+        }
     }
 }

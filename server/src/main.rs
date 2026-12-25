@@ -15,9 +15,10 @@ use dark_scruple::{
     mainchain,
     net::resolve_peer_address,
     node::{self, Node},
-    types::{Network, net::PeerAddress},
+    types::net::PeerAddress,
 };
 use futures::StreamExt as _;
+use scruple::params::NetworkParams;
 
 mod api;
 mod trees;
@@ -42,8 +43,6 @@ struct Cli {
     /// Host name used by the p2p server. Can be repeated.
     #[arg(long = "server-name")]
     server_names: Vec<String>,
-    #[arg(long, value_enum, default_value_t)]
-    network: Network,
     /// Scruple drivechain slot that the chain uses
     #[arg(
         long,
@@ -53,11 +52,12 @@ struct Cli {
     )]
     slot: u8,
     /// Data directory of the scruple node, which has the RPC cookie.
-    /// Defaults to scruple's own default.
+    /// Defaults to that of scruple's mainnet.
     #[arg(long)]
     scruple_datadir: Option<PathBuf>,
-    /// RPC address of the scruple node. Defaults to scruple's default port on
-    /// this machine.
+    /// RPC address of the scruple node, which has to be available the first
+    /// time. The chain that it is on then is the one that is served.
+    /// Defaults to the port of scruple's mainnet on this machine.
     #[arg(long)]
     scruple_rpc_addr: Option<String>,
 }
@@ -156,26 +156,22 @@ fn main() -> anyhow::Result<()> {
     // The node opens its socket right away
     let _guard = runtime.enter();
     let (fatal_tx, mut fatal_rx) = futures::channel::mpsc::unbounded();
+    let mainnet = scruple::params::Network::Mainnet;
     let main_chain = mainchain::Config {
         rpc_addr: cli.scruple_rpc_addr.unwrap_or_else(|| {
-            match cli.network {
-                Network::Devnet | Network::Mainnet => "127.0.0.1:18332",
-                Network::Testnet => "127.0.0.1:28332",
-            }
-            .to_owned()
+            let port = NetworkParams::for_network(mainnet).default_rpc_port;
+            format!("127.0.0.1:{port}")
         }),
-        data_dir: cli.scruple_datadir.unwrap_or_else(|| {
-            scruple::paths::default_data_dir(cli.network.into())
-        }),
-        network: cli.network,
+        data_dir: cli
+            .scruple_datadir
+            .unwrap_or_else(|| scruple::paths::default_data_dir(mainnet)),
         slot: cli.slot,
     };
     let node = Node::new(
         node::Config {
             datadir: cli.datadir.clone(),
             bind_addr: cli.net_addr,
-            magic_bytes_override: None,
-            main_chain,
+            main_chain: main_chain.into(),
             add_peers: HashSet::from_iter(cli.add_peers.iter().cloned()),
             server_names: HashSet::from_iter(cli.server_names),
         },

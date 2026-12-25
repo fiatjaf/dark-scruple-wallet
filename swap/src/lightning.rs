@@ -429,6 +429,8 @@ fn decode_base64(text: &str) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    use dsw_core::engine::unix_time;
+
     use super::*;
 
     /// Uses the public servers for signet, and creates a wallet that is empty

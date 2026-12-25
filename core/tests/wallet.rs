@@ -17,7 +17,7 @@ use dsw_core::{
 use dsw_proto::{CompactAction, CompactBlock, CompactTx, TreeState};
 use temp_dir::TempDir;
 
-const CHAIN: &str = "devnet/0";
+const CHAIN: &str = "aa";
 
 fn grains(grains: u64) -> Amount {
     Amount::from_grains(grains)
@@ -242,6 +242,13 @@ fn pay_and_restore() {
     chain.sync(&mut late.wallet);
     assert_eq!(late.wallet.balance().unwrap().spendable, grains(300_000));
     send(&mut late.wallet, pay(&alice.wallet, 200_000));
+
+    // It may still be mined after scanning again, but not on another chain
+    late.wallet.restart(CHAIN, None).unwrap();
+    assert_eq!(late.wallet.missing_transactions().len(), 1);
+    late.wallet.restart("bb", None).unwrap();
+    assert!(late.wallet.missing_transactions().is_empty());
+    assert_eq!(late.wallet.balance().unwrap().total, grains(0));
 }
 
 #[test]

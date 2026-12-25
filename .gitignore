@@ -2,4 +2,3 @@
 /dist
 *.apk
 *.keystore
-integration_tests/__pycache__/

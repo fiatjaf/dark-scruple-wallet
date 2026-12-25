@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use zcash_note_encryption::EphemeralKeyBytes;
 
 /// Changes whenever old wallets can no longer talk to the server
-pub const API_VERSION: u32 = 2;
+pub const API_VERSION: u32 = 3;
 
 /// Most blocks in a response to `/v1/blocks`
 pub const MAX_BLOCKS: u32 = 1000;
@@ -51,6 +51,10 @@ pub fn decode<T: DeserializeOwned>(bytes: &[u8]) -> bincode::Result<T> {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Info {
     pub api_version: u32,
+    /// Hex. Derived from scruple's genesis block and the slot. A wallet stays
+    /// with the first chain that it was used with.
+    #[serde(default)]
+    pub chain_id: String,
     /// `mainnet`, `testnet` or `devnet`
     pub network: String,
     /// Drivechain slot of scruple that this chain is pegged to
@@ -58,9 +62,9 @@ pub struct Info {
 }
 
 impl Info {
-    /// The chain that the server follows. A wallet stays with the first one
-    /// that it was used with.
-    pub fn chain(&self) -> String {
+    /// How wallets knew the chain up to version 2 of the API. That blockchain
+    /// was replaced by the one that `chain_id` stands for.
+    pub fn replaced_chain(&self) -> String {
         format!("{}/{}", self.network, self.slot)
     }
 }

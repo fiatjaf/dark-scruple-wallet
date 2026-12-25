@@ -944,12 +944,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "btreecap"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6160c957d8aa33d0a8ba1dbab98e3cb57023ad9374c501441e88559f99e6c4c9"
-
-[[package]]
 name = "bumpalo"
 version = "3.19.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1491,6 +1485,7 @@ dependencies = [
  "anyhow",
  "axum",
  "clap",
+ "const-hex",
  "dark_scruple",
  "dsw_proto",
  "futures",
@@ -1506,7 +1501,7 @@ dependencies = [
 
 [[package]]
 name = "dark_scruple"
-version = "0.25.0"
+version = "0.26.0"
 dependencies = [
  "bincode",
  "blake3",
@@ -1545,13 +1540,12 @@ dependencies = [
 
 [[package]]
 name = "dark_scruple_types"
-version = "0.25.0"
+version = "0.26.0"
 dependencies = [
  "bech32 0.11.1",
  "blake3",
  "borsh",
  "bytemuck",
- "clap",
  "const-hex",
  "educe 0.8.2",
  "error-fatality",
@@ -1912,7 +1906,6 @@ dependencies = [
  "temp-dir",
  "tokio",
  "tracing",
- "tracing-subscriber",
  "ureq",
  "zeroize",
 ]
@@ -4296,18 +4289,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "nostr-memory"
-version = "0.45.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f5a9091e50b0ebcf8d9bd8ded23665d0434aa0eeb22b8464fc882ac124dbe5bf"
-dependencies = [
- "btreecap",
- "nostr",
- "nostr-database",
- "tokio",
-]
-
-[[package]]
 name = "nostr-sdk"
 version = "0.45.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4322,7 +4303,6 @@ dependencies = [
  "nostr",
  "nostr-database",
  "nostr-gossip",
- "nostr-memory",
  "opaquerr",
  "rand 0.10.1",
  "tokio",

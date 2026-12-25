@@ -83,6 +83,7 @@ async fn info(State(server): Shared) -> Json<Info> {
     let main_chain = server.node.chain().main_chain();
     Json(Info {
         api_version: API_VERSION,
+        chain_id: const_hex::encode(server.node.chain().chain_id()),
         network: main_chain.network().to_string(),
         slot: main_chain.slot(),
     })

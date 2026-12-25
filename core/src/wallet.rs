@@ -571,7 +571,8 @@ impl Wallet {
     }
 
     /// Forget everything that was scanned, and start after the specified block,
-    /// or with the first one. Addresses and what was sent are kept.
+    /// or with the first one. Addresses and what was sent are kept, except for
+    /// transactions of another chain, which can never be mined on this one.
     pub fn restart(
         &mut self,
         chain_id: &str,
@@ -592,6 +593,9 @@ impl Wallet {
             entries: Vec::new(),
             ..self.data.clone()
         };
+        if chain_id != self.data.chain_id {
+            data.outbox.clear();
+        }
         for outgoing in &mut data.outbox {
             outgoing.mined = None;
         }
