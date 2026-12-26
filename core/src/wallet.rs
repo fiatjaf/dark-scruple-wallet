@@ -12,6 +12,9 @@ use std::{
 
 use anyhow::Context as _;
 use bytemuck::TransparentWrapper as _;
+use dark_scruple_types::light::{
+    CompactAction, CompactBlock, CompactTx, TreeState,
+};
 use dark_scruple_types::{
     Amount, BlockHash, ShieldedAddress, Transaction, Txid, authorization,
     orchard::{
@@ -21,7 +24,6 @@ use dark_scruple_types::{
         shardtree_db::CheckpointId,
     },
 };
-use dsw_proto::{CompactAction, CompactBlock, CompactTx, TreeState};
 use heed::types::SerdeBincode;
 use incrementalmerkletree::{Marking, Position, Retention};
 use orchard::{

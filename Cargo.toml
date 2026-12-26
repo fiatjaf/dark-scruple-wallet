@@ -1,5 +1,5 @@
 [workspace]
-members = ["proto", "core", "swap", "server", "app"]
+members = ["core", "swap", "app"]
 resolver = "2"
 
 [workspace.package]
@@ -10,13 +10,9 @@ version = "0.1.0"
 
 [workspace.dependencies]
 anyhow = "1"
-axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "query"] }
-bincode = "1.3.3"
 bip39 = { package = "tiny-bip39", version = "2.0.0" }
 bytemuck = "1.22"
-clap = { version = "4.5", features = ["derive"] }
 const-hex = "1.19"
-futures = "0.3"
 heed = "0.22"
 incrementalmerkletree = "0.9.2"
 orchard = "0.17"
@@ -31,7 +27,6 @@ temp-dir = "0.2.0"
 thiserror = "2"
 tokio = { version = "1.50", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
 tracing = "0.1"
-tracing-subscriber = "0.3"
 ureq = { version = "2.12", features = ["json"] }
 zcash_note_encryption = "0.5.1"
 zeroize = "1"
@@ -40,12 +35,9 @@ zip32 = "0.3"
 rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
 
 # The chain that this is a wallet for
-dark_scruple = { path = "../dark-scruple/lib" }
 dark_scruple_types = { path = "../dark-scruple/types" }
-scruple = { path = "../scruple" }
 
 dsw_core = { path = "core" }
-dsw_proto = { path = "proto" }
 dsw_swap = { path = "swap" }
 
 # Proving and trial decryption are unusably slow without optimizations

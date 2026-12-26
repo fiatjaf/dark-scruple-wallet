@@ -10,11 +10,11 @@ use std::{
 };
 
 use anyhow::Context as _;
+use dark_scruple_types::light::{Info, Status};
 use dark_scruple_types::{
     Amount, ShieldedAddress, Transaction, Txid,
     orchard::{Anchor, FullViewingKey, MerklePath, Note, Nullifier, Scope},
 };
-use dsw_proto::{Info, Status};
 use parking_lot::{Condvar, Mutex};
 
 use crate::{
@@ -416,13 +416,19 @@ enum ChainStatus {
     Replaced,
 }
 
+/// How wallets knew the chain up to version 2 of the API. That blockchain was
+/// replaced by the one that the chain ID stands for.
+fn replaced_chain(info: &Info) -> String {
+    format!("{}/{}", info.network, info.slot)
+}
+
 /// Notes of one chain do not exist on another
 fn check_chain(chain_id: &str, info: &Info) -> anyhow::Result<ChainStatus> {
     if chain_id.is_empty() {
         Ok(ChainStatus::New)
     } else if chain_id == info.chain_id {
         Ok(ChainStatus::Same)
-    } else if chain_id == info.replaced_chain() {
+    } else if chain_id == replaced_chain(info) {
         Ok(ChainStatus::Replaced)
     } else {
         anyhow::bail!(
@@ -744,7 +750,7 @@ fn activity(wallet: &Wallet, entry: &Entry, tip: Option<u32>) -> Activity {
 
 #[cfg(test)]
 mod tests {
-    use dsw_proto::{API_VERSION, Info};
+    use dark_scruple_types::light::{API_VERSION, Info};
 
     use super::{ChainStatus, Snapshot, check_chain};
 

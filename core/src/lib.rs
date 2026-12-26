@@ -2,7 +2,7 @@
 //!
 //! - [`keys`]: the seed phrase, and what derives from it
 //! - [`wallet`]: finds notes in compact blocks, and creates transactions
-//! - [`client`]: talks to the light server
+//! - [`client`]: talks to the node
 //! - [`engine`]: keeps a wallet in sync, in the background
 
 pub mod client;

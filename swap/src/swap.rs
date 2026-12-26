@@ -130,7 +130,7 @@ pub(crate) struct Release {
     request: SignRequest,
 }
 
-/// Run something that takes a while, or waits for the light server
+/// Run something that takes a while, or waits for the node
 fn blocking<T>(work: impl FnOnce() -> T) -> T {
     tokio::task::block_in_place(work)
 }

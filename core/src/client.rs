@@ -1,10 +1,14 @@
-//! Talks to the light server. Every function blocks.
+//! Talks to a dark scruple node that was started with `--wallet-server`. Every
+//! function blocks.
 
 use std::{io::Read as _, time::Duration};
 
-use dark_scruple_types::Transaction;
-use dsw_proto::{
-    API_VERSION, CompactBlock, CompactTx, Info, Status, TreeState, path,
+use dark_scruple_types::{
+    Transaction,
+    light::{
+        self, API_VERSION, CompactBlock, CompactTx, Info, Status, TreeState,
+        path,
+    },
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use thiserror::Error;
@@ -106,7 +110,7 @@ impl Client {
     }
 
     fn binary<T: DeserializeOwned>(&self, path: &str) -> Result<T, Error> {
-        dsw_proto::decode(&self.get(path)?).map_err(|_| Error::Invalid)
+        light::decode(&self.get(path)?).map_err(|_| Error::Invalid)
     }
 
     pub fn info(&self) -> Result<Info, Error> {
@@ -149,7 +153,7 @@ impl Client {
     }
 
     pub fn submit(&self, transaction: &Transaction) -> Result<(), Error> {
-        self.post(path::SUBMIT, &dsw_proto::encode(transaction))?;
+        self.post(path::SUBMIT, &light::encode(transaction))?;
         Ok(())
     }
 }

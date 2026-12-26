@@ -2,6 +2,7 @@
 
 use dark_scruple_types::{
     Amount, BlockHash, Coinbase, ShieldedAddress, Transaction, authorization,
+    light::{self, CompactAction, CompactBlock, CompactTx, TreeState},
     orchard::{
         Builder, BundleFlags, Frontier, FullViewingKey, NoteValue, Scope,
         SpendAuthorizingKey, SpendingKey,
@@ -14,7 +15,6 @@ use dsw_core::{
         Wallet,
     },
 };
-use dsw_proto::{CompactAction, CompactBlock, CompactTx, TreeState};
 use temp_dir::TempDir;
 
 const CHAIN: &str = "aa";
@@ -35,7 +35,7 @@ fn coins(address: ShieldedAddress, values: &[u64]) -> Vec<CompactAction> {
                 .unwrap();
             let (bundle, _) = builder.build(&mut rng).unwrap().unwrap();
             let bundle = bundle.create_proof(&mut rng).unwrap();
-            let sighash = Coinbase::sighash(0, None, &bundle);
+            let sighash = Coinbase::sighash(None, &bundle);
             let bundle =
                 bundle.apply_signatures(&mut rng, sighash, &[]).unwrap();
             CompactAction::from_bundle(&bundle)
@@ -96,8 +96,8 @@ impl Chain {
                 .iter()
                 .map(|tx| {
                     // As it arrives from the server
-                    let bytes = dsw_proto::encode(&CompactTx::new(tx));
-                    dsw_proto::decode(&bytes).unwrap()
+                    let bytes = light::encode(&CompactTx::new(tx));
+                    light::decode(&bytes).unwrap()
                 })
                 .collect(),
         });
