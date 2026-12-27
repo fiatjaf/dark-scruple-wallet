@@ -10,6 +10,7 @@
 # Environment variables:
 #   ANDROID_HOME      SDK (default: /opt/android-sdk)
 #   ANDROID_NDK_HOME  NDK (default: the newest one that works)
+#   ANDROID_PLATFORM  Platform, like android-37.0 (default: the newest one)
 #   KEYSTORE, KEYSTORE_PASSWORD, KEY_ALIAS
 #                     Key to sign with. By default, a debug key is created in
 #                     dist/. Android only installs updates that are signed with
@@ -26,7 +27,7 @@ ABI=arm64-v8a
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --abi) ABI="${2:?--abi needs a value}"; shift 2 ;;
-    *) sed -n '2,20p' "$0"; exit 2 ;;
+    *) sed -n '2,21p' "$0"; exit 2 ;;
   esac
 done
 case "$ABI" in
@@ -50,7 +51,8 @@ fi
 export ANDROID_NDK_HOME ANDROID_NDK_ROOT="$ANDROID_NDK_HOME" ANDROID_NDK="$ANDROID_NDK_HOME"
 BIN="$ANDROID_NDK_HOME/$HOST"
 TOOLS="$(newest "$SDK"/build-tools/*)"
-JAR="$(newest "$SDK"/platforms/*)/android.jar"
+PLATFORM="${ANDROID_PLATFORM:-$(basename "$(newest "$SDK"/platforms/*)")}"
+JAR="$SDK/platforms/$PLATFORM/android.jar"
 
 ENV="${TARGET//-/_}"
 export "CC_$ENV=$BIN/$CLANG-clang" "CXX_$ENV=$BIN/$CLANG-clang++" "AR_$ENV=$BIN/llvm-ar"
