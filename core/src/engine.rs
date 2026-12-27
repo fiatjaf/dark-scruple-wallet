@@ -35,6 +35,8 @@ pub enum Kind {
     Received,
     /// Fees of a block that was mined for this wallet
     Mined,
+    /// From scruple
+    Deposited,
     Sent,
     /// Into the escrow of a swap
     ToSwap,
@@ -696,7 +698,7 @@ impl State {
 fn activity(wallet: &Wallet, entry: &Entry, tip: Option<u32>) -> Activity {
     let txid = match entry.source {
         Source::Transaction(txid) => Some(txid),
-        Source::Coinbase => None,
+        Source::Coinbase | Source::Deposit(..) => None,
     };
     let sent = txid.and_then(|txid| wallet.sent(&txid));
     let is_ours = entry.spent > Amount::ZERO;
@@ -708,6 +710,7 @@ fn activity(wallet: &Wallet, entry: &Entry, tip: Option<u32>) -> Activity {
     let mut address = None;
     let (kind, amount) = match (entry.source, entry.escrow, payment) {
         (Source::Coinbase, _, _) => (Kind::Mined, entry.received),
+        (Source::Deposit(..), _, _) => (Kind::Deposited, entry.received),
         (_, Some(EscrowChange::Spent(_)), _) if !is_ours => {
             (Kind::FromSwap, entry.received)
         }
@@ -726,6 +729,9 @@ fn activity(wallet: &Wallet, entry: &Entry, tip: Option<u32>) -> Activity {
         (Source::Transaction(txid), _) => txid.to_string(),
         (Source::Coinbase, height) => {
             format!("block-{}", height.unwrap_or(0))
+        }
+        (Source::Deposit(main_block, index), _) => {
+            format!("deposit-{main_block}-{index}")
         }
     };
     Activity {

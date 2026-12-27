@@ -291,6 +291,7 @@ fn title(entry: &Activity) -> &'static str {
         Kind::Received if is_pending => "Receiving",
         Kind::Received => "Received",
         Kind::Mined => "Mined",
+        Kind::Deposited => "Deposited from scruple",
         Kind::Sent if is_pending => "Sending",
         Kind::Sent => "Sent",
         Kind::ToSwap => "Put into a swap",
@@ -300,7 +301,10 @@ fn title(entry: &Activity) -> &'static str {
 }
 
 fn is_incoming(kind: Kind) -> bool {
-    matches!(kind, Kind::Received | Kind::FromSwap | Kind::Mined)
+    matches!(
+        kind,
+        Kind::Received | Kind::FromSwap | Kind::Mined | Kind::Deposited
+    )
 }
 
 fn signed(app: &App, entry: &Activity) -> String {
@@ -316,7 +320,7 @@ fn signed(app: &App, entry: &Activity) -> String {
 
 fn entry_row(app: &App, entry: &Activity) -> El {
     let icon = match entry.kind {
-        Kind::Received => &icons::RECEIVE,
+        Kind::Received | Kind::Deposited => &icons::RECEIVE,
         Kind::Mined => &icons::PICKAXE,
         Kind::Sent => &icons::SEND,
         Kind::ToSwap | Kind::FromSwap => &icons::SWAP,

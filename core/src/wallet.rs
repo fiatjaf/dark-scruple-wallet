@@ -16,7 +16,8 @@ use dark_scruple_types::light::{
     CompactAction, CompactBlock, CompactTx, TreeState,
 };
 use dark_scruple_types::{
-    Amount, BlockHash, ShieldedAddress, Transaction, Txid, authorization,
+    Amount, BlockHash, MainBlockHash, ShieldedAddress, Transaction, Txid,
+    authorization,
     orchard::{
         self as types_orchard, Anchor, FullViewingKey, IncomingViewingKey,
         MerkleHashOrchard, MerklePath, Note, NoteValue, Nullifier, Scope,
@@ -52,7 +53,7 @@ pub const SWAP_FEE: Amount = Amount::from_grains(10_000);
 
 /// Has another name whenever the format of [`Data`] changes. A wallet whose
 /// data is missing scans everything again.
-const DATA_DB: &str = "wallet-2";
+const DATA_DB: &str = "wallet-3";
 
 /// Keeps transactions, and the time to prove them, reasonable
 const MAX_SPENDS: usize = 50;
@@ -120,6 +121,8 @@ pub enum Source {
     /// Fees of a block that the owner of this seed mined
     Coinbase,
     Transaction(Txid),
+    /// From scruple. Has the scruple block, and the position in it.
+    Deposit(MainBlockHash, u32),
 }
 
 /// What a transaction did to the escrow of a swap
@@ -701,12 +704,32 @@ impl Wallet {
             let start = position;
             let mut leaves: Vec<(MerkleHashOrchard, bool)> = Vec::new();
 
-            for cmx in &block.pegged {
-                let cmx =
-                    orchard::note::ExtractedNoteCommitment::from_bytes(cmx)
-                        .into_option()
-                        .ok_or(Error::InconsistentBlocks)?;
-                leaves.push((MerkleHashOrchard::from_cmx(&cmx), false));
+            for deposit in &block.deposits {
+                let note = deposit.note().ok_or(Error::InconsistentBlocks)?;
+                let is_ours = note.value() != Amount::ZERO
+                    && self
+                        .keys
+                        .fvk
+                        .scope_for_address(&note.recipient().0)
+                        .is_some();
+                leaves.push((
+                    MerkleHashOrchard::from_cmx(&note.cmx().0),
+                    is_ours,
+                ));
+                if is_ours {
+                    self.data.entries.push(Entry {
+                        source: Source::Deposit(
+                            deposit.main_block,
+                            deposit.index,
+                        ),
+                        block: Some((block.height, block.time)),
+                        received: note.value(),
+                        spent: Amount::ZERO,
+                        fee: Amount::ZERO,
+                        escrow: None,
+                    });
+                    self.add_note(note, None, block.height, position)?;
+                }
                 position += 1;
             }
 

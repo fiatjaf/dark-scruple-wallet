@@ -1,7 +1,8 @@
 //! Runs wallets on a simulated chain, with real proofs.
 
 use dark_scruple_types::{
-    Amount, BlockHash, Coinbase, ShieldedAddress, Transaction, authorization,
+    Amount, BlockHash, Coinbase, CreditedDeposit, Deposit, MainBlockHash,
+    ShieldedAddress, Transaction, authorization,
     light::{self, CompactAction, CompactBlock, CompactTx, TreeState},
     orchard::{
         Builder, BundleFlags, Frontier, FullViewingKey, NoteValue, Scope,
@@ -57,27 +58,36 @@ impl Chain {
         coinbase: Vec<CompactAction>,
         transactions: &[&Transaction],
     ) {
+        let key = SpendingKey::from_bytes([9; 32]).unwrap();
+        let address =
+            FullViewingKey::from(&key).address_at(0u32, Scope::External);
+        self.mine_deposit(ShieldedAddress(address), 1, coinbase, transactions);
+    }
+
+    fn mine_deposit(
+        &mut self,
+        address: ShieldedAddress,
+        value: u64,
+        coinbase: Vec<CompactAction>,
+        transactions: &[&Transaction],
+    ) {
         let height = self.blocks.len() as u32;
         let mut hash = [self.fork; 32];
         hash[..4].copy_from_slice(&height.to_le_bytes());
         let mut frontier =
             self.frontiers.last().cloned().unwrap_or(Frontier::empty());
-        // Somebody else's, which are not looked at
-        let mut leaf = [0; 32];
-        leaf[..4].copy_from_slice(&(height + 1).to_le_bytes());
-        let pegged = vec![leaf];
-        let cmxs = pegged
-            .iter()
-            .copied()
-            .chain(
-                coinbase
-                    .iter()
-                    .map(|action| action.parse().unwrap().cmx().to_bytes()),
-            )
-            .collect::<Vec<_>>();
-        for cmx in cmxs {
-            let cmx = orchard::note::ExtractedNoteCommitment::from_bytes(&cmx);
-            assert!(frontier.append(&cmx.unwrap().into()));
+        let deposit = CreditedDeposit {
+            main_block: MainBlockHash(hash),
+            index: 0,
+            deposit: Deposit {
+                address: address.into(),
+                value: grains(value),
+            },
+        };
+        assert!(frontier.append(&deposit.note().unwrap().cmx()));
+        for action in &coinbase {
+            let cmx = action.parse().unwrap().cmx();
+            assert!(frontier.append(&cmx.into()));
         }
         for tx in transactions {
             for cmx in tx.orchard_bundle.extracted_note_commitments() {
@@ -90,7 +100,7 @@ impl Chain {
             prev_hash: self.blocks.last().map(|block| block.hash),
             time: 1_000 + u64::from(height),
             orchard_root: frontier.root().into(),
-            pegged,
+            deposits: vec![deposit],
             coinbase,
             transactions: transactions
                 .iter()
@@ -321,7 +331,7 @@ fn reorg_and_replace() {
     // Nothing is changed by a server that leaves out a note
     let mut lying = fork.clone();
     lying.mine_empty(1);
-    lying.blocks.last_mut().unwrap().pegged.clear();
+    lying.blocks.last_mut().unwrap().deposits.clear();
     let before = alice.wallet.tip();
     let err = alice
         .wallet
@@ -335,6 +345,31 @@ fn reorg_and_replace() {
     fork.mine_empty(ANCHOR_DEPTH);
     fork.sync(&mut alice.wallet);
     send(&mut alice.wallet, pay(&bob.wallet, 10_000));
+}
+
+#[test]
+fn deposits() {
+    let mut alice = create();
+    let bob = create();
+    let mut chain = Chain::default();
+    let address = alice.wallet.new_address().unwrap();
+    chain.mine_deposit(address, 100_000, Vec::new(), &[]);
+    chain.sync(&mut alice.wallet);
+    assert_eq!(alice.wallet.balance().unwrap().total, grains(100_000));
+    let entry = alice.wallet.entries().next().unwrap();
+    assert!(matches!(entry.source, Source::Deposit(_, 0)));
+    assert_eq!(entry.received, grains(100_000));
+
+    chain.mine_empty(ANCHOR_DEPTH);
+    chain.sync(&mut alice.wallet);
+    assert_eq!(alice.wallet.entries().count(), 1);
+    let sent = send(&mut alice.wallet, pay(&bob.wallet, 30_000));
+    chain.mine(Vec::new(), &[&sent.transaction]);
+    chain.sync(&mut alice.wallet);
+    let left = grains(70_000)
+        .checked_sub(sent.transaction.get_fee().unwrap())
+        .unwrap();
+    assert_eq!(alice.wallet.balance().unwrap().total, left);
 }
 
 /// Pays the escrow note to somebody, as a claim or a refund does
