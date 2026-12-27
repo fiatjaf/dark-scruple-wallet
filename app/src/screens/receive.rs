@@ -62,15 +62,7 @@ pub fn address_card(address: &str) -> El {
 }
 
 pub fn receive(app: &App, cx: &Cx<App>) -> El {
-    let body = [
-        address_card(&app.snapshot.address),
-        small(
-            "Payments to this address are private. You can give everybody \
-             another address, so that they cannot tell that they pay the same \
-             wallet.",
-            DIM,
-        ),
-    ];
+    let body = [address_card(&app.snapshot.address)];
     let action = match app.busy {
         Some(busy) => working(busy),
         None => secondary("Use another address", |app, _| app.new_address()),

@@ -76,23 +76,15 @@ pub fn phrase(app: &App, cx: &Cx<App>) -> El {
                     .child(text((*word).to_owned()).font(STRONG).color(TEXT))
             }))
     });
-    let body = [
-        paragraph(
-            "Write these words down, in order, and keep them where nobody \
-             else finds them. They are all that it takes to spend your funds, \
-             on any device.",
-            DIM,
-        ),
+    let mut body = vec![
+        paragraph("Anyone with these words can spend your funds.", DIM),
         card().child(row().w_full().gap(12.0).children(columns)),
         card()
             .child(fact("Created at block", app.snapshot.birthday.to_string())),
-        small(
-            "The block is not secret, and not required. It makes restoring \
-             faster. Swaps that are not finished, and who received your \
-             payments, exist only on this device.",
-            FAINT,
-        ),
     ];
+    if cfg!(feature = "swap") {
+        body.push(small("Unfinished swaps exist only on this device.", FAINT));
+    }
     page(
         cx,
         "Recovery phrase",
@@ -106,28 +98,17 @@ pub fn phrase(app: &App, cx: &Cx<App>) -> El {
 
 pub fn server(app: &App, cx: &Cx<App>, has_wallet: bool) -> El {
     let snapshot = &app.snapshot;
-    let mut body = vec![
-        labelled(
-            "Address",
-            None,
-            field(
-                "server",
-                "Server address",
-                "https://example.com",
-                &app.server,
-                |app| &mut app.server,
-            ),
+    let mut body = vec![labelled(
+        "Address",
+        None,
+        field(
+            "server",
+            "Server address",
+            "https://example.com",
+            &app.server,
+            |app| &mut app.server,
         ),
-        small(
-            "The server sends the same blocks to everybody, and this device \
-             looks for your payments in them. It never learns your addresses \
-             or your balance, but it sees your IP address, and when you send \
-             a transaction. Swaps use other servers, which see your IP \
-             address, too: nostr relays for offers, iroh relays for messages, \
-             and the Ark server that your sats are with.",
-            DIM,
-        ),
-    ];
+    )];
     if has_wallet {
         let block = |height: Option<u32>| {
             height.map_or("Unknown".to_owned(), |height| height.to_string())
@@ -172,17 +153,7 @@ pub fn about(app: &App, cx: &Cx<App>) -> El {
                     .font(SMALL)
                     .color(DIM),
             ),
-        paragraph(
-            "A light wallet for dark scruple, the private sidechain of \
-             scruple. Keys, scanning and proofs stay on this device.",
-            DIM,
-        ),
-        paragraph("It follows the example of Zodl, the wallet for Zcash.", DIM),
-        paragraph(
-            "Nobody has audited it, or the swaps, so do not use it for more \
-             than you can afford to lose.",
-            DIM,
-        ),
+        paragraph("This wallet has not been audited.", DIM),
         el(),
     ];
     page(
@@ -195,21 +166,18 @@ pub fn about(app: &App, cx: &Cx<App>) -> El {
 
 pub fn delete(app: &App, cx: &Cx<App>) -> El {
     let mut body = vec![paragraph(
-        "This removes the wallet and its recovery phrase from this device. \
-         The funds remain, but only the recovery phrase can bring them back.",
+        "Only the recovery phrase can bring your funds back.",
         TEXT,
     )];
     if !app.settings.backed_up {
         body.push(error(
-            "You have not backed up the recovery phrase. If you go on, the \
-             funds in this wallet are lost for good.",
+            "The recovery phrase is not backed up. Your funds will be lost.",
         ));
     }
+    #[cfg(feature = "swap")]
     if app.market.is_swapping() {
         body.push(error(
-            "A swap is not finished. Only this device can finish it, or get \
-             the coins back, so what is in the swap would be lost. The \
-             recovery phrase does not help.",
+            "A swap is not finished. The coins in it will be lost, even with the recovery phrase.",
         ));
     }
     body.extend(app.error.as_ref().map(error));

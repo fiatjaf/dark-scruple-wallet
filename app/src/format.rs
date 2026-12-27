@@ -6,6 +6,7 @@ pub fn coins(amount: Amount) -> String {
     format!("{amount} {TICKER}")
 }
 
+#[cfg(feature = "swap")]
 pub fn number(value: u64) -> String {
     let digits = value.to_string();
     let mut grouped = String::new();
@@ -18,10 +19,12 @@ pub fn number(value: u64) -> String {
     grouped
 }
 
+#[cfg(feature = "swap")]
 pub fn sats(value: u64) -> String {
     format!("{} sats", number(value))
 }
 
+#[cfg(feature = "swap")]
 /// Sats per coin, with a fraction only where it matters
 pub fn price(price: f64) -> String {
     let price = if price < 100.0 {
@@ -156,6 +159,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "swap")]
     #[test]
     fn numbers() {
         assert_eq!(number(0), "0");

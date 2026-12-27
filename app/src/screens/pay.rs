@@ -44,8 +44,7 @@ pub fn form(app: &App, cx: &Cx<App>) -> El {
     ];
     if app.snapshot.balance.total > app.snapshot.balance.spendable {
         body.push(small(
-            "Some of your balance needs a few more confirmations before it \
-             can be spent.",
+            "The rest of your balance needs more confirmations.",
             FAINT,
         ));
     }
@@ -81,7 +80,7 @@ pub fn review(app: &App, cx: &Cx<App>) -> El {
     let mut body = vec![headline("You pay", pay.amount_value), facts];
     body.extend(app.error.as_ref().map(error));
     let action = match app.busy {
-        Some(_) => working("Creating the proof, a few seconds"),
+        Some(_) => working("Creating the proof"),
         None => primary("Send", |app, tx| {
             app.confirm_presence(tx, "Confirm the payment", |app| {
                 app.send_payment()
@@ -96,10 +95,9 @@ pub fn sent(app: &App, cx: &Cx<App>) -> El {
     let (title, detail) = match submission {
         Some(Submission::Queued) => (
             "Not sent yet",
-            "The server cannot be reached. The wallet will send the \
-             transaction as soon as it can, while it is open.",
+            Some("Keep the app open until the server can be reached."),
         ),
-        _ => ("Sent", "It will be confirmed in a minute or so."),
+        _ => ("Sent", None),
     };
     let is_queued = submission == Some(Submission::Queued);
     let (icon, front, back) = if is_queued {
@@ -140,7 +138,9 @@ pub fn sent(app: &App, cx: &Cx<App>) -> El {
                     text(coins(app.pay.amount_value)).font(TITLE).color(TEXT),
                 )
                 .child(text(title).font(HEADING).color(TEXT))
-                .child(text(detail).font(BODY).color(DIM).wrap().max_w(320.0)),
+                .children(detail.map(|detail| {
+                    text(detail).font(BODY).color(DIM).wrap().max_w(320.0)
+                })),
         )
         .child(actions)
 }

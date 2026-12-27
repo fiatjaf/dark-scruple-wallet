@@ -8,6 +8,7 @@ use dsw_core::{
     engine::{Activity, Kind, Snapshot, Submission, unix_time},
     wallet::Balance,
 };
+#[cfg(feature = "swap")]
 use dsw_swap::{Negotiation, Offer, Role, Side, Status, Summary};
 use rune::TextEdit;
 use zeroize::Zeroizing;
@@ -63,11 +64,14 @@ pub const SCENES: &[(&str, fn(&mut App))] = &[
         at(app, Screen::Detail(id));
     }),
     ("receive", |app| at(app, Screen::Receive)),
+    #[cfg(feature = "swap")]
     ("market", |app| at(app, Screen::Market)),
+    #[cfg(feature = "swap")]
     ("market-empty", |app| {
         at(app, Screen::Market);
         app.market = Arc::default();
     }),
+    #[cfg(feature = "swap")]
     ("market-busy", |app| {
         at(app, Screen::Market);
         let market = Arc::make_mut(&mut app.market);
@@ -78,41 +82,52 @@ pub const SCENES: &[(&str, fn(&mut App))] = &[
         });
         app.swap_error = Some("The peer is unreachable".to_owned());
     }),
+    #[cfg(feature = "swap")]
     ("new-offer", |app| {
         home(app);
         app.open_sats(Screen::NewOffer);
         app.swap.coins = TextEdit::new("2.5");
         app.swap.sats = TextEdit::new("51000");
     }),
+    #[cfg(feature = "swap")]
     ("take-buy", |app| {
         home(app);
         app.open(Screen::Take(app.market.offers[0].clone()));
     }),
+    #[cfg(feature = "swap")]
     ("take-gone", |app| {
         home(app);
         app.open(Screen::Take(app.market.offers[0].clone()));
         app.market = Arc::default();
     }),
+    #[cfg(feature = "swap")]
     ("take-sell", |app| {
         home(app);
         app.open(Screen::Take(app.market.offers[2].clone()));
     }),
+    #[cfg(feature = "swap")]
     ("swap", |app| at(app, Screen::Swap(id(1).to_string()))),
+    #[cfg(feature = "swap")]
     ("swap-claiming", |app| {
         at(app, Screen::Swap(id(2).to_string()))
     }),
+    #[cfg(feature = "swap")]
     ("swap-done", |app| at(app, Screen::Swap(id(3).to_string()))),
+    #[cfg(feature = "swap")]
     ("sats", |app| at(app, Screen::Sats)),
+    #[cfg(feature = "swap")]
     ("receive-sats", |app| {
         home(app);
         app.open_sats(Screen::ReceiveSats);
     }),
+    #[cfg(feature = "swap")]
     ("invoice", |app| {
         home(app);
         app.open_sats(Screen::ReceiveSats);
         // As long as real ones
         app.swap.to_show = Some(format!("lnbc250u1p{}", "5qk3vz8n".repeat(35)));
     }),
+    #[cfg(feature = "swap")]
     ("send-sats", |app| {
         home(app);
         app.open_sats(Screen::SendSats);
@@ -175,6 +190,7 @@ fn payment(app: &mut App) {
     app.pay.fee = Amount::from_grains(1_500);
 }
 
+#[cfg(feature = "swap")]
 fn market(now: u64) -> dsw_swap::Snapshot {
     let offer = |byte, side, grains, sats| Offer {
         pubkey: id(byte).to_string(),
@@ -243,7 +259,10 @@ fn home(app: &mut App) {
     ];
     activity[0].address = Some(ADDRESS.to_owned());
     app.phase = Phase::Open;
-    app.market = Arc::new(market(now));
+    #[cfg(feature = "swap")]
+    {
+        app.market = Arc::new(market(now));
+    }
     app.snapshot = Arc::new(Snapshot {
         address: ADDRESS.to_owned(),
         balance: Balance {

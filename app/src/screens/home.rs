@@ -54,9 +54,7 @@ fn notice(app: &App) -> Option<Notice> {
     (!app.settings.backed_up && !snapshot.activity.is_empty()).then(|| Notice {
         icon: &icons::KEY,
         title: "Back up your wallet".to_owned(),
-        detail:
-            "Without its recovery phrase, your funds are lost with this device"
-                .to_owned(),
+        detail: "Write down the recovery phrase".to_owned(),
         action: Some(("Back up", |app, tx| {
             app.confirm_presence(tx, "Show the recovery phrase", |app| {
                 app.show_phrase()
@@ -204,7 +202,9 @@ pub fn home(app: &App, cx: &Cx<App>) -> El {
         }))
         .child(big_button(&icons::SEND, "Send", |app, _| {
             app.start_payment("")
-        }))
+        }));
+    #[cfg(feature = "swap")]
+    let buttons = buttons
         .child(big_button(&icons::SWAP, "Swap", |app, _| {
             app.open(Screen::Market)
         }))
@@ -256,11 +256,7 @@ fn recent_activity(app: &App) -> El {
     }
     let list = col().w_full().px(8.0);
     let list = if activity.is_empty() {
-        list.px(EDGE).pt(4.0).child(paragraph(
-            "Nothing yet. Receive from somebody who has dark scruple, or \
-             swap sats for it.",
-            FAINT,
-        ))
+        list.px(EDGE).pt(4.0).child(paragraph("Nothing yet", FAINT))
     } else {
         list.children(
             activity
@@ -421,13 +417,6 @@ pub fn detail(app: &App, cx: &Cx<App>, id: &str) -> El {
             ),
         facts,
     ];
-    if entry.kind == Kind::Sent && entry.address.is_none() {
-        body.push(small(
-            "Only the device that sent a payment knows who received it. The \
-             blockchain does not tell.",
-            FAINT,
-        ));
-    }
     body.extend(app.error.as_ref().map(error));
     let mut actions = Vec::new();
     if let Some(busy) = app.busy {

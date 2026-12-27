@@ -1,5 +1,6 @@
 [workspace]
 members = ["core", "swap", "app"]
+default-members = ["core", "app"]
 resolver = "2"
 
 [workspace.package]

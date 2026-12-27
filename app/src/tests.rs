@@ -50,7 +50,9 @@ fn buttons_open_screens() {
     for (key, screen) in [
         ("Receive", Screen::Receive),
         ("Send", Screen::Pay),
+        #[cfg(feature = "swap")]
         ("Swap", Screen::Market),
+        #[cfg(feature = "swap")]
         ("Sats", Screen::Sats),
         ("More", Screen::More),
         ("See all", Screen::Activity),
@@ -92,6 +94,7 @@ fn payments_are_checked() {
     assert_eq!(runtime.state.pay.amount.text, "12.51233067");
 }
 
+#[cfg(feature = "swap")]
 #[test]
 fn offers_can_be_looked_at() {
     let mut runtime = scene("market");
@@ -103,6 +106,7 @@ fn offers_can_be_looked_at() {
     assert!(scene("take-gone").find("Buy").is_none());
 }
 
+#[cfg(feature = "swap")]
 #[test]
 fn offers_are_checked() {
     let mut runtime = scene("new-offer");

@@ -2,10 +2,12 @@
 
 mod home;
 mod manage;
+#[cfg(feature = "swap")]
 mod market;
 mod onboarding;
 mod pay;
 mod receive;
+#[cfg(feature = "swap")]
 mod sats;
 
 use rune::{Cx, El, col, el, row, text};
@@ -33,12 +35,19 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
                 Screen::Pay => pay::form(app, cx),
                 Screen::Review => pay::review(app, cx),
                 Screen::Sent => pay::sent(app, cx),
+                #[cfg(feature = "swap")]
                 Screen::Market => market::market(app, cx),
+                #[cfg(feature = "swap")]
                 Screen::NewOffer => market::new_offer(app, cx),
+                #[cfg(feature = "swap")]
                 Screen::Take(offer) => market::take(app, cx, offer),
+                #[cfg(feature = "swap")]
                 Screen::Swap(id) => market::swap(app, cx, id),
+                #[cfg(feature = "swap")]
                 Screen::Sats => sats::sats(app, cx),
+                #[cfg(feature = "swap")]
                 Screen::ReceiveSats => sats::receive(app, cx),
+                #[cfg(feature = "swap")]
                 Screen::SendSats => sats::send(app, cx),
                 Screen::More => manage::more(app, cx),
                 Screen::Server => {

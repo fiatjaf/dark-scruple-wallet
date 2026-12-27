@@ -13,10 +13,13 @@ crate-type = ["cdylib", "rlib"]
 name = "dark-scruple-wallet"
 path = "src/main.rs"
 
+[features]
+swap = ["dep:dsw_swap"]
+
 [dependencies]
 anyhow.workspace = true
 dsw_core.workspace = true
-dsw_swap.workspace = true
+dsw_swap = { workspace = true, optional = true }
 qrcode = { version = "0.14", default-features = false }
 rune.workspace = true
 zeroize.workspace = true

@@ -16,6 +16,7 @@ use dsw_core::{
     settings::{Settings, normalize_server},
     wallet::Order,
 };
+#[cfg(feature = "swap")]
 use dsw_swap::{Offer, Side, Summary, Swaps};
 use rune::{TextEdit, Tx, UserPresenceError, UserPresenceOptions, Waker};
 
@@ -53,13 +54,20 @@ pub enum Screen {
     Pay,
     Review,
     Sent,
+    #[cfg(feature = "swap")]
     Market,
+    #[cfg(feature = "swap")]
     NewOffer,
+    #[cfg(feature = "swap")]
     /// Taking the offer of somebody else
     Take(Offer),
+    #[cfg(feature = "swap")]
     Swap(String),
+    #[cfg(feature = "swap")]
     Sats,
+    #[cfg(feature = "swap")]
     ReceiveSats,
+    #[cfg(feature = "swap")]
     SendSats,
     More,
     Server,
@@ -79,6 +87,7 @@ pub struct PayForm {
 }
 
 /// Swaps, and the sats that they are paid with
+#[cfg(feature = "swap")]
 pub struct SwapForm {
     pub side: Side,
     pub coins: TextEdit,
@@ -89,6 +98,7 @@ pub struct SwapForm {
     pub to_show: Option<String>,
 }
 
+#[cfg(feature = "swap")]
 impl Default for SwapForm {
     fn default() -> Self {
         Self {
@@ -104,6 +114,7 @@ impl Default for SwapForm {
 /// What works on an open wallet
 struct Wallet {
     engine: Arc<Engine>,
+    #[cfg(feature = "swap")]
     swaps: Arc<Swaps>,
 }
 
@@ -115,14 +126,18 @@ pub struct App {
     pub screens: Vec<Screen>,
     pub engine: Option<Arc<Engine>>,
     pub snapshot: Arc<Snapshot>,
+    #[cfg(feature = "swap")]
     pub swaps: Option<Arc<Swaps>>,
+    #[cfg(feature = "swap")]
     pub market: Arc<dsw_swap::Snapshot>,
     /// What the user is waiting for
     pub busy: Option<&'static str>,
     pub error: Option<String>,
     pub toast: Option<(String, Option<f64>)>,
     pub pay: PayForm,
+    #[cfg(feature = "swap")]
     pub swap: SwapForm,
+    #[cfg(feature = "swap")]
     /// Why the last swap did not start
     pub swap_error: Option<String>,
     pub restore_phrase: TextEdit,
@@ -166,10 +181,12 @@ fn open_wallet(
         settings.birthday.unwrap_or(Birthday::Height(0)),
         wake.clone(),
     )?);
+    #[cfg(feature = "swap")]
     let swaps = Swaps::start(engine.clone(), &wallet_dir, phrase, wake)
         .inspect_err(|_| engine.shutdown())?;
     Ok(Wallet {
         engine,
+        #[cfg(feature = "swap")]
         swaps: Arc::new(swaps),
     })
 }
@@ -184,6 +201,7 @@ fn parse_coins(input: &str) -> anyhow::Result<Amount> {
     Ok(amount)
 }
 
+#[cfg(feature = "swap")]
 fn parse_sats(input: &str) -> anyhow::Result<u64> {
     let digits = input.trim().replace([',', ' '], "");
     digits
@@ -202,13 +220,17 @@ impl App {
             screens: Vec::new(),
             engine: None,
             snapshot: Arc::default(),
+            #[cfg(feature = "swap")]
             swaps: None,
+            #[cfg(feature = "swap")]
             market: Arc::default(),
             busy: None,
             error: None,
             toast: None,
             pay: PayForm::default(),
+            #[cfg(feature = "swap")]
             swap: SwapForm::default(),
+            #[cfg(feature = "swap")]
             swap_error: None,
             restore_phrase: TextEdit::new(""),
             restore_birthday: TextEdit::new(""),
@@ -264,8 +286,11 @@ impl App {
             Some(_) => Phase::Open,
             None => Phase::Welcome,
         };
-        (self.engine, self.swaps) =
-            wallet.map(|wallet| (wallet.engine, wallet.swaps)).unzip();
+        #[cfg(feature = "swap")]
+        {
+            self.swaps = wallet.as_ref().map(|wallet| wallet.swaps.clone());
+        }
+        self.engine = wallet.map(|wallet| wallet.engine);
         self.refresh();
     }
 
@@ -274,8 +299,10 @@ impl App {
             return false;
         };
         let snapshot = engine.snapshot();
+        #[cfg_attr(not(feature = "swap"), allow(unused_mut))]
         let mut is_new = !Arc::ptr_eq(&snapshot, &self.snapshot);
         self.snapshot = snapshot;
+        #[cfg(feature = "swap")]
         if let Some(swaps) = &self.swaps {
             let market = swaps.snapshot();
             is_new |= !Arc::ptr_eq(&market, &self.market);
@@ -474,16 +501,19 @@ impl App {
 
     pub fn delete_wallet(&mut self) {
         let Some(dir) = self.dir.clone() else { return };
+        #[cfg(feature = "swap")]
         if self.market.negotiation.is_some() {
             self.error = Some("Wait, a swap is starting".to_owned());
             return;
         }
         let engine = self.engine.clone();
+        #[cfg(feature = "swap")]
         // Stops them, as nobody else has them while the app is busy
         let swaps = self.swaps.take();
         self.run(
             "Deleting the wallet",
             move || {
+                #[cfg(feature = "swap")]
                 drop(swaps);
                 if let Some(engine) = &engine {
                     engine.shutdown();
@@ -504,9 +534,12 @@ impl App {
                     ..Settings::default()
                 };
                 app.save_settings();
-                app.market = Arc::default();
-                app.swap = SwapForm::default();
-                app.swap_error = None;
+                #[cfg(feature = "swap")]
+                {
+                    app.market = Arc::default();
+                    app.swap = SwapForm::default();
+                    app.swap_error = None;
+                }
                 app.screens.clear();
                 app.phase = Phase::Welcome;
             },
@@ -724,7 +757,10 @@ impl App {
             engine.retry();
         }
     }
+}
 
+#[cfg(feature = "swap")]
+impl App {
     /// What this wallet would give and get, as entered
     pub fn parse_offer(&self) -> anyhow::Result<(Amount, u64)> {
         let form = &self.swap;
@@ -855,11 +891,14 @@ impl App {
     pub fn swap(&self, id: &str) -> Option<&Summary> {
         self.market.swaps.iter().find(|swap| swap.id == id)
     }
+}
 
+impl App {
     pub fn activity(&self, id: &str) -> Option<&Activity> {
         self.snapshot.activity.iter().find(|entry| entry.id == id)
     }
 
+    #[cfg(feature = "swap")]
     /// Sats, unless balances are hidden
     pub fn sats(&self, sats: u64) -> String {
         if self.settings.hide_balances {

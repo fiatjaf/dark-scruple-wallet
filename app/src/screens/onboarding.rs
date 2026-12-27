@@ -16,9 +16,7 @@ fn unsaved(app: &App) -> Option<El> {
         card()
             .key("unsaved")
             .child(small(
-                "This system has no working keyring. The wallet can keep its \
-                 recovery phrase in a file instead. The file is not encrypted: \
-                 whoever can read your files can take your funds.",
+                "There is no working keyring. The recovery phrase can be kept in a file instead, without encryption.",
                 DIM,
             ))
             .child(dangerous("Use a file anyway", |app, _| app.save_in_file())),
@@ -51,8 +49,7 @@ pub fn welcome(app: &App, cx: &Cx<App>) -> El {
                 .gap(14.0)
                 .px(EDGE)
                 .child(icons::icon(&icons::LOGO, 104.0, VERDIGRIS))
-                .child(text("Dark Scruple").font(TITLE).color(TEXT))
-                .child(text("Money that nobody watches").font(BODY).color(DIM)),
+                .child(text("Dark Scruple").font(TITLE).color(TEXT)),
         )
         .child(actions)
 }
@@ -61,11 +58,7 @@ pub fn broken(cx: &Cx<App>, err: &str) -> El {
     frame(cx).center().gap(18.0).px(EDGE).children([
         text("The wallet does not open").font(TITLE).color(TEXT),
         error(err),
-        small(
-            "If your keyring is locked, unlock it and try again. Your funds \
-             are safe as long as you have the recovery phrase.",
-            DIM,
-        ),
+        small("If your keyring is locked, unlock it and try again.", DIM),
         primary("Try again", |app, _| app.load()),
     ])
 }
@@ -90,12 +83,7 @@ pub fn restore(app: &App, cx: &Cx<App>) -> El {
         .border(1.0, LINE)
         .on_edit(|app: &mut App| &mut app.restore_phrase);
     let body = [
-        paragraph(
-            "Enter the 24 words of the recovery phrase, in order. Phrases of \
-             the dark scruple node work as well.",
-            DIM,
-        ),
-        labelled("Recovery phrase", None, phrase),
+        labelled("Recovery phrase (24 words)", None, phrase),
         labelled(
             "When was the wallet created? (optional)",
             None,
@@ -106,11 +94,6 @@ pub fn restore(app: &App, cx: &Cx<App>) -> El {
                 &app.restore_birthday,
                 |app| &mut app.restore_birthday,
             ),
-        ),
-        small(
-            "Older blocks are skipped, which saves time. If you are not sure, \
-             choose an earlier date, or leave this empty.",
-            FAINT,
         ),
     ];
     let body = body
