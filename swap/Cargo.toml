@@ -24,7 +24,7 @@ tracing.workspace = true
 ureq.workspace = true
 zeroize.workspace = true
 
-# For the escrow and its keys, whose source is in ../swap-market
+# For the escrow and its keys
 blake2b_simd = "1.0.3"
 blake3 = "1.4.1"
 borsh = "1.3.1"

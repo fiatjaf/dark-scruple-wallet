@@ -1,5 +1,4 @@
-//! Direct messages between two wallets, over iroh. The same protocol as that of
-//! `crates/net` in ../swap-market.
+//! Direct messages between two wallets, over iroh.
 
 use std::time::Duration;
 
@@ -11,7 +10,7 @@ use iroh::{
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-const ALPN: &[u8] = b"dark-swap/1";
+const ALPN: &[u8] = b"scruple-swap";
 /// Far more than any message of the protocol
 const MAX_MESSAGE: usize = 256 * 1024;
 /// How long to wait for an answer that takes no work

@@ -1,10 +1,7 @@
-//! What differs between networks. Has to agree with `web/src/config.js` of
-//! ../swap-market, or nobody there sees our offers.
+//! What differs between networks. Has to agree with SPEC.md of ../swap-market.
 
 use dark_scruple_types::Amount;
 
-/// Version of the messages between the parties
-pub const PROTOCOL: u32 = 2;
 /// Name of the coins on the market, which has others as well
 pub const ASSET: &str = "dark-scruple";
 /// What each transaction of a swap pays
@@ -34,6 +31,8 @@ pub struct Config {
     pub market: &'static str,
     pub relays: Vec<String>,
     pub backend: Backend,
+    /// Blocks between the longest payment and the timeout
+    pub payment_slack: u32,
     /// Blocks that the seller adds to the longest time that a payment can take
     pub funding_blocks: u32,
     /// Blocks that the escrow needs before the buyer pays
@@ -57,6 +56,7 @@ impl Config {
             market,
             relays: relays(&RELAYS),
             backend,
+            payment_slack: 120,
             funding_blocks: 180,
             confirmations: 6,
         };
@@ -85,6 +85,7 @@ impl Config {
                     url: std::env::var("DSW_FAKE_LIGHTNING")
                         .unwrap_or("http://127.0.0.1:8788".to_owned()),
                 },
+                payment_slack: 0,
                 funding_blocks: 60,
                 confirmations: 4,
             },

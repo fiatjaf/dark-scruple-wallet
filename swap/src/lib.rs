@@ -1,5 +1,5 @@
-//! Swaps dark scruple coins and Lightning sats with other wallets, and with the
-//! page of ../swap-market. Nobody in between ever holds the coins.
+//! Swaps dark scruple coins and Lightning sats with other wallets, as in
+//! SPEC.md of ../swap-market. Nobody in between ever holds the coins.
 //!
 //! - `escrow` and `frost`: what both parties sign
 //! - `swap`: the protocol, and what happens after agreeing
@@ -9,6 +9,8 @@
 //! - `service`: runs all of it in the background
 
 mod config;
+mod escrow;
+mod frost;
 mod lightning;
 mod market;
 mod net;
@@ -22,11 +24,6 @@ pub use market::{Offer, Side};
 pub use service::{Negotiation, Snapshot, Swaps};
 pub use store::{Role, Status, Summary};
 
-/// The same source as in the page, so that both always agree
-#[path = "../../../swap-market/crates/dark/src/escrow.rs"]
-mod escrow;
-#[path = "../../../swap-market/crates/dark/src/frost.rs"]
-mod frost;
 #[path = "../../../dark-scruple/lib/frost_redpallas.rs"]
 #[allow(dead_code, unused_imports)]
 mod frost_redpallas;
@@ -37,6 +34,18 @@ fn err<E: std::fmt::Display>(
     context: &'static str,
 ) -> impl FnOnce(E) -> String {
     move |err| format!("{context}: {err}")
+}
+
+/// Hex without a prefix, unlike what `const_hex` writes
+mod hex {
+    pub use const_hex::serde::deserialize;
+
+    pub fn serialize<S: serde::Serializer>(
+        bytes: impl AsRef<[u8]>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&const_hex::encode(bytes))
+    }
 }
 
 fn random_bytes<const N: usize>() -> [u8; N] {

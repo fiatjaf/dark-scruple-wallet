@@ -1,7 +1,7 @@
 //! Offers, as nostr events. An offer is only valid for as long as its maker
 //! keeps renewing it, since the maker's wallet must be open to swap.
 
-use std::collections::HashMap;
+use std::{cmp::Reverse, collections::HashMap};
 
 use nostr_sdk::prelude::*;
 use parking_lot::Mutex;
@@ -40,7 +40,36 @@ pub struct Offer {
     pub relay: Option<String>,
 }
 
+/// What one side of a swap receives
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Leg {
+    pub asset: String,
+    pub amount: u64,
+}
+
 impl Offer {
+    /// What the maker sends
+    pub fn send(&self) -> Leg {
+        self.leg(self.side == Side::Sell)
+    }
+
+    /// What the maker receives
+    pub fn receive(&self) -> Leg {
+        self.leg(self.side == Side::Buy)
+    }
+
+    fn leg(&self, is_coins: bool) -> Leg {
+        let (asset, amount) = if is_coins {
+            (ASSET, self.grains)
+        } else {
+            (LIGHTNING, self.sats)
+        };
+        Leg {
+            asset: asset.to_owned(),
+            amount,
+        }
+    }
+
     /// Sats per coin
     pub fn price(&self) -> f64 {
         self.sats as f64 / (self.grains as f64 / 1e8)
@@ -63,7 +92,7 @@ fn is_hex(text: &str) -> bool {
             .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-/// JavaScript, which the page is written in, cannot count any further
+/// JavaScript cannot count any further
 const MAX_NUMBER: u64 = (1 << 53) - 1;
 
 pub fn is_relay(url: &str) -> bool {
@@ -81,8 +110,9 @@ pub fn parse(event: &Event, now: u64) -> Option<Offer> {
             .find(|tag| tag.first().is_some_and(|first| first == name))
     };
     let number = |text: &str| {
-        text.parse()
-            .ok()
+        text.starts_with(|first| matches!(first, '1'..='9'))
+            .then(|| text.parse().ok())
+            .flatten()
             .filter(|number| (1..=MAX_NUMBER).contains(number))
     };
     let amount = |name| match tag(name)? {
@@ -124,14 +154,11 @@ fn build(
         Tag::custom("expiration", [(time + LIFETIME).to_string()]),
     ];
     if let Some(offer) = offer {
-        let coins = [ASSET.to_owned(), offer.grains.to_string()];
-        let lightning = [LIGHTNING.to_owned(), offer.sats.to_string()];
-        let (send, receive) = match offer.side {
-            Side::Sell => (coins, lightning),
-            Side::Buy => (lightning, coins),
-        };
-        tags.push(Tag::custom("send", send));
-        tags.push(Tag::custom("receive", receive));
+        for (name, leg) in
+            [("send", offer.send()), ("receive", offer.receive())]
+        {
+            tags.push(Tag::custom(name, [leg.asset, leg.amount.to_string()]));
+        }
         let node = [Some(&offer.node), offer.relay.as_ref()];
         tags.push(Tag::custom("iroh", node.into_iter().flatten().cloned()));
     }
@@ -193,9 +220,10 @@ impl Market {
                 tag.kind() == "n" && tag.content() == Some(self.network)
             });
         let mut events = self.events.lock();
-        let is_new = events
-            .get(&event.pubkey)
-            .is_none_or(|known| known.created_at < event.created_at);
+        let is_new = events.get(&event.pubkey).is_none_or(|known| {
+            (known.created_at, Reverse(known.id))
+                < (event.created_at, Reverse(event.id))
+        });
         if is_ours && is_new {
             // Forget who is gone
             let oldest = unix_time().saturating_sub(2 * LIFETIME);
@@ -269,7 +297,6 @@ mod tests {
         let event = build(&keys, "devnet", Some(&offer), 1_000).unwrap();
         assert_eq!(parse(&event, 1_000), Some(offer.clone()));
         assert_eq!(offer.price(), 20_000.0);
-        // As the page writes them
         let tags: Vec<_> = event
             .tags
             .iter()

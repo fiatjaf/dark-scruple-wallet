@@ -226,6 +226,8 @@ impl Inner {
         offer: &Offer,
         is_maker: bool,
     ) -> anyhow::Result<()> {
+        self.height()?;
+        self.lightning()?;
         if (offer.side == Side::Sell) == is_maker {
             self.check_coins(offer.grains)
         } else {
@@ -378,8 +380,12 @@ impl Inner {
         self.state.lock().is_online = true;
         self.publish();
         loop {
-            self.publish_offer().await;
-            tokio::time::sleep(Duration::from_secs(RENEW)).await;
+            let delay = if self.publish_offer().await {
+                RENEW
+            } else {
+                INTERVAL
+            };
+            tokio::time::sleep(Duration::from_secs(delay)).await;
         }
     }
 
@@ -409,25 +415,31 @@ impl Inner {
         }
     }
 
-    /// Publish our offer again, before it expires
-    async fn publish_offer(&self) {
+    /// Publish our offer again, before it expires. Returns whether nothing is
+    /// left to do.
+    async fn publish_offer(&self) -> bool {
         // Also shows that offers of others expired
         self.publish();
         let (Some(mut offer), Ok(market), Ok(node)) =
             (self.store.identity().offer, self.market(), self.node())
         else {
-            return;
+            return true;
         };
         if self.state.lock().negotiation.is_some() {
-            return;
+            return false;
         }
         offer.relay = node.relay();
         let result = async {
+            self.check_funds(&offer, true)
+                .await
+                .context("Your offer is paused")?;
             self.store.set_offer(Some(offer.clone()))?;
             market.publish(Some(&offer)).await
         }
         .await;
+        let is_published = result.is_ok();
         self.set_market_error(result.err().map(|err| format!("{err:#}")));
+        is_published
     }
 
     async fn make_offer(

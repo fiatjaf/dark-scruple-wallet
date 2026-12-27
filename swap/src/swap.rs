@@ -1,5 +1,5 @@
-//! The swap protocol, as in `web/src/swap.js` of ../swap-market. The seller has
-//! dark scruple coins, the buyer pays over Lightning.
+//! The swap protocol, as in SPEC.md of ../swap-market. The seller has dark
+//! scruple coins, the buyer pays over Lightning.
 //!
 //! Negotiation, over one connection that the taker opens:
 //!
@@ -35,15 +35,15 @@ use dsw_core::{
     engine::unix_time,
     wallet::{EscrowNote, MAX_REORG},
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::{
-    config::{ASSET, FEE, PROTOCOL},
+    config::FEE,
     escrow::{self, Condition, SignRequest, Spend},
     frost::{CoSignature, Dkg},
     lightning::{ReceiveState, SendState},
-    market::{Offer, Side, is_relay},
+    market::{Leg, Offer, Side, is_relay},
     net::{Channel, TIMEOUT},
     random_bytes,
     service::Inner,
@@ -63,36 +63,37 @@ struct KeyRound {
     dkg: Vec<u8>,
 }
 
-#[derive(Deserialize)]
+/// The first round of the keys of each escrow
+#[derive(Clone, Deserialize, Serialize)]
+struct Setup {
+    #[serde(rename = "dark-scruple", with = "crate::hex")]
+    dark_scruple: Vec<u8>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(tag = "t", rename = "take")]
 pub(crate) struct Take {
-    v: u32,
     offer: String,
-    side: Side,
-    asset: String,
-    grains: u64,
-    sats: u64,
+    send: Leg,
+    receive: Leg,
     /// Of the taker, who has no offer that tells it
+    #[serde(skip_serializing_if = "Option::is_none")]
     relay: Option<String>,
-    #[serde(with = "const_hex")]
-    setup: Vec<u8>,
+    setup: Setup,
 }
 
 impl Take {
     pub fn is_for(&self, offer: &Offer) -> bool {
-        self.v == PROTOCOL
-            && self.offer == offer.pubkey
-            && self.side == offer.side
-            && self.asset == ASSET
-            && self.grains == offer.grains
-            && self.sats == offer.sats
+        self.offer == offer.pubkey
+            && self.send == offer.send()
+            && self.receive == offer.receive()
     }
 }
 
 #[derive(Deserialize)]
 struct Accept {
     id: String,
-    #[serde(with = "const_hex")]
-    setup: Vec<u8>,
+    setup: Setup,
 }
 
 #[derive(Deserialize)]
@@ -154,35 +155,29 @@ impl Inner {
 
         self.step("Generating the escrow key");
         let (mut dkg, round1) = checked(Dkg::new(role))?;
-        let round1 = const_hex::encode(round1);
-        let (id, peer_round1, relay) = match take {
+        let setup = Setup {
+            dark_scruple: round1,
+        };
+        let (id, peer_setup, relay) = match take {
             Some(take) => {
                 ensure!(
                     take.relay.as_deref().is_none_or(is_relay),
                     "invalid relay"
                 );
                 let id = const_hex::encode(random_bytes::<32>());
-                let accept =
-                    json!({ "t": "accept", "id": id, "setup": round1 });
+                let accept = json!({ "t": "accept", "id": id, "setup": setup });
                 channel.send(&accept).await?;
                 (id, take.setup.clone(), take.relay.clone())
             }
             None => {
-                let mut take = json!({
-                    "t": "take",
-                    "v": PROTOCOL,
-                    "offer": offer.pubkey,
-                    "side": offer.side,
-                    "asset": ASSET,
-                    "grains": offer.grains,
-                    "sats": offer.sats,
-                    "setup": round1,
-                });
-                // The page does not take null for an answer
-                if let Some(relay) = self.node()?.relay() {
-                    take["relay"] = json!(relay);
-                }
-                channel.send(&take).await?;
+                let take = Take {
+                    offer: offer.pubkey.clone(),
+                    send: offer.send(),
+                    receive: offer.receive(),
+                    relay: self.node()?.relay(),
+                    setup,
+                };
+                channel.send(&serde_json::to_value(take)?).await?;
                 let accept: Accept = channel.recv("accept", TIMEOUT).await?;
                 ensure!(
                     is_id(&accept.id) && self.store.get(&accept.id).is_none(),
@@ -191,7 +186,8 @@ impl Inner {
                 (accept.id, accept.setup, offer.relay.clone())
             }
         };
-        let round2 = const_hex::encode(checked(dkg.round2(&peer_round1))?);
+        let round2 =
+            const_hex::encode(checked(dkg.round2(&peer_setup.dark_scruple))?);
         channel.send(&json!({ "t": "dkg2", "dkg": round2 })).await?;
         let round2: KeyRound = channel.recv("dkg2", TIMEOUT).await?;
         let share = checked(dkg.finish(&round2.dkg))?;
@@ -209,6 +205,12 @@ impl Inner {
             Role::Seller => self.sell(agreed, channel).await,
             Role::Buyer => self.buy(agreed, channel).await,
         }
+    }
+
+    /// How long before the timeout the buyer has to pay
+    async fn payment_blocks(&self) -> anyhow::Result<u32> {
+        let minutes = self.lightning()?.max_payment_minutes().await?;
+        Ok(minutes + self.config()?.payment_slack)
     }
 
     /// Something that spends the escrow to us. The seed has to stay secret.
@@ -285,7 +287,7 @@ impl Inner {
         *held = Some(txid);
         let decoded = lightning.decode(invoice)?;
         let timeout = self.height()?
-            + lightning.max_payment_minutes().await?
+            + self.payment_blocks().await?
             + self.config()?.funding_blocks;
 
         self.step("Signing");
@@ -368,8 +370,8 @@ impl Inner {
             "the invoice was used already"
         );
         let left = terms.timeout.saturating_sub(self.height()?);
-        let needed = lightning.max_payment_minutes().await?
-            + self.config()?.confirmations;
+        let needed =
+            self.payment_blocks().await? + self.config()?.confirmations;
         ensure!(left > needed, "the timeout is too early");
 
         self.step("Signing");
@@ -646,16 +648,18 @@ impl Inner {
         let note = self.escrow(&swap)?;
         let lightning = self.lightning()?;
         let left = swap.timeout.saturating_sub(height);
+        let is_spent = note.is_some_and(|note| note.spent.is_some());
+        let confirmations =
+            note.map_or(0, |note| (height + 1).saturating_sub(note.height));
+        let is_confirmed = confirmations >= self.config()?.confirmations;
         if swap.status == Status::Waiting {
-            let is_late = left <= lightning.max_payment_minutes().await?
+            let is_late = left <= self.payment_blocks().await?
                 || unix_time() + 60 > swap.expires_at;
-            if is_late || note.is_some_and(|note| note.spent.is_some()) {
+            if is_late || is_spent {
                 self.set_status(&swap, Status::Expired)?;
                 return Ok(());
             }
-            let confirmations =
-                note.map_or(0, |note| (height + 1).saturating_sub(note.height));
-            if confirmations < self.config()?.confirmations {
+            if !is_confirmed {
                 return Ok(());
             }
             swap = self.set_status(&swap, Status::Paying)?;
@@ -664,10 +668,13 @@ impl Inner {
             let mut state = lightning.send_state(&swap.hash).await?;
             if state == SendState::Unknown {
                 // Not paid yet, or it failed
-                let is_late = left <= lightning.max_payment_minutes().await?
+                let is_late = left <= self.payment_blocks().await?
                     || unix_time() > swap.expires_at;
-                if is_late || swap.attempts >= MAX_PAY_ATTEMPTS {
+                if is_late || is_spent || swap.attempts >= MAX_PAY_ATTEMPTS {
                     self.set_status(&swap, Status::Failed)?;
+                    return Ok(());
+                }
+                if !is_confirmed {
                     return Ok(());
                 }
                 swap = self.update(&swap.id, |swap| swap.attempts += 1)?;
@@ -769,5 +776,129 @@ impl Inner {
         channel
             .send(&json!({ "t": "released", "reply": reply }))
             .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn take_matches_the_spec() {
+        let offer = Offer {
+            pubkey: "ab".repeat(32),
+            side: Side::Sell,
+            grains: 100_000_000,
+            sats: 25_000,
+            node: "cd".repeat(32),
+            relay: None,
+        };
+        let message = json!({
+            "t": "take",
+            "offer": offer.pubkey,
+            "send": { "asset": "dark-scruple", "amount": 100_000_000 },
+            "receive": { "asset": "bitcoin/ln", "amount": 25_000 },
+            "setup": { "dark-scruple": "0102" },
+        });
+        let take: Take = serde_json::from_value(message.clone()).unwrap();
+        assert!(take.is_for(&offer));
+        assert_eq!(serde_json::to_value(&take).unwrap(), message);
+        for (key, value) in [
+            (
+                "grains",
+                Offer {
+                    grains: 1,
+                    ..offer.clone()
+                },
+            ),
+            (
+                "sats",
+                Offer {
+                    sats: 1,
+                    ..offer.clone()
+                },
+            ),
+            (
+                "side",
+                Offer {
+                    side: Side::Buy,
+                    ..offer.clone()
+                },
+            ),
+            (
+                "pubkey",
+                Offer {
+                    pubkey: String::new(),
+                    ..offer
+                },
+            ),
+        ] {
+            assert!(!take.is_for(&value), "{key}");
+        }
+    }
+
+    #[test]
+    fn both_sides_sign_what_the_spec_says() {
+        use dark_scruple_types::{
+            Deposit, DepositAddress, MainBlockHash, orchard::SpendingKey,
+        };
+
+        let (mut seller, seller1) = Dkg::new(Role::Seller).unwrap();
+        let (mut buyer, buyer1) = Dkg::new(Role::Buyer).unwrap();
+        let seller2 = seller.round2(&buyer1).unwrap();
+        let buyer2 = buyer.round2(&seller1).unwrap();
+        let seller = seller.finish(&buyer2).unwrap();
+        let buyer = buyer.finish(&seller2).unwrap();
+        let half = escrow::new_viewing_half();
+        let fvk = escrow::viewing_key(&seller, &half).unwrap();
+        assert_eq!(fvk, escrow::viewing_key(&buyer, &half).unwrap());
+        let note = Deposit {
+            address: DepositAddress::from_fvk(&fvk),
+            value: Amount::from_grains(50_000),
+        }
+        .note(MainBlockHash([1; 32]), 0)
+        .unwrap();
+        let payee =
+            FullViewingKey::from(&SpendingKey::from_bytes([42; 32]).unwrap());
+        let mut claim_program = vec![2, 1, 32];
+        claim_program.extend([7; 32]);
+        claim_program.push(3);
+        for (asks, signs, condition, program) in [
+            (&buyer, &seller, Condition::Claim([7; 32]), claim_program),
+            (
+                &seller,
+                &buyer,
+                Condition::Refund(0x0102),
+                vec![1, 4, 2, 1, 0, 0, 4],
+            ),
+            (&seller, &buyer, Condition::Release, vec![]),
+        ] {
+            assert_eq!(condition.program(), program);
+            let spend = Spend {
+                seed: [1; 32],
+                fvk: fvk.to_bytes(),
+                note,
+                payee: escrow::address(&payee),
+                fee: FEE.to_grains(),
+                condition,
+            };
+            let (signing, request) = spend.request(asks).unwrap();
+            let request = serde_json::to_value(request).unwrap();
+            for key in ["effects", "alpha", "commitments"] {
+                assert!(!request[key].as_str().unwrap().starts_with("0x"));
+            }
+            let request = serde_json::from_value(request).unwrap();
+            let reply = escrow::cosign(signs, &request, &condition).unwrap();
+            let reply = serde_json::to_value(reply).unwrap();
+            for key in ["commitments", "share"] {
+                assert!(!reply[key].as_str().unwrap().starts_with("0x"));
+            }
+            let reply = serde_json::from_value(reply).unwrap();
+            spend.sign(asks, signing, &reply).unwrap();
+        }
+        let note = serde_json::to_value(note).unwrap();
+        for key in ["rho", "rseed"] {
+            assert_eq!(note[key].as_str().unwrap().len(), 64, "{note}");
+        }
     }
 }
