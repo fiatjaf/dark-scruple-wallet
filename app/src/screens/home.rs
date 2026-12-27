@@ -203,14 +203,6 @@ pub fn home(app: &App, cx: &Cx<App>) -> El {
         .child(big_button(&icons::SEND, "Send", |app, _| {
             app.start_payment("")
         }));
-    #[cfg(feature = "swap")]
-    let buttons = buttons
-        .child(big_button(&icons::SWAP, "Swap", |app, _| {
-            app.open(Screen::Market)
-        }))
-        .child(big_button(&icons::LIGHTNING, "Sats", |app, _| {
-            app.open(Screen::Sats)
-        }));
     let notice = notice(app);
     let colors = notice.as_ref().map(|notice| notice.colors);
     let panel = |corners: [f32; 4]| {

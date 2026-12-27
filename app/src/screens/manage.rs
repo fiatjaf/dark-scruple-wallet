@@ -76,15 +76,12 @@ pub fn phrase(app: &App, cx: &Cx<App>) -> El {
                     .child(text((*word).to_owned()).font(STRONG).color(TEXT))
             }))
     });
-    let mut body = vec![
+    let body = vec![
         paragraph("Anyone with these words can spend your funds.", DIM),
         card().child(row().w_full().gap(12.0).children(columns)),
         card()
             .child(fact("Created at block", app.snapshot.birthday.to_string())),
     ];
-    if cfg!(feature = "swap") {
-        body.push(small("Unfinished swaps exist only on this device.", FAINT));
-    }
     page(
         cx,
         "Recovery phrase",
@@ -172,12 +169,6 @@ pub fn delete(app: &App, cx: &Cx<App>) -> El {
     if !app.settings.backed_up {
         body.push(error(
             "The recovery phrase is not backed up. Your funds will be lost.",
-        ));
-    }
-    #[cfg(feature = "swap")]
-    if app.market.is_swapping() {
-        body.push(error(
-            "A swap is not finished. The coins in it will be lost, even with the recovery phrase.",
         ));
     }
     body.extend(app.error.as_ref().map(error));

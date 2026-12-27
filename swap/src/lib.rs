@@ -1,28 +1,10 @@
-//! Swaps dark scruple coins and Lightning sats with other wallets, as in
-//! SPEC.md of ../swap-market. Nobody in between ever holds the coins.
+//! The dark scruple side of swaps, as in SPEC.md of ../swap-market. Not used by
+//! the app yet.
 //!
 //! - `escrow` and `frost`: what both parties sign
-//! - `swap`: the protocol, and what happens after agreeing
-//! - `market`: offers, over nostr
-//! - `net`: messages between the parties, over iroh
-//! - `lightning`: the Lightning wallet
-//! - `service`: runs all of it in the background
 
-mod config;
-mod escrow;
-mod frost;
-mod lightning;
-mod market;
-mod net;
-mod service;
-mod store;
-mod swap;
-
-pub use config::FEE;
-pub use lightning::Balance;
-pub use market::{Offer, Side};
-pub use service::{Negotiation, Snapshot, Swaps};
-pub use store::{Role, Status, Summary};
+pub mod escrow;
+pub mod frost;
 
 #[path = "../../../dark-scruple/lib/frost_redpallas.rs"]
 #[allow(dead_code, unused_imports)]

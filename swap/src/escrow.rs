@@ -1,7 +1,7 @@
 //! The escrow of a swap: a note of a 2-of-2 key, and pre-signed transactions
 //! that spend it, as in `htlc_tests.rs` of dark-scruple.
 //!
-//! - the claim pays the buyer, and needs the preimage of the Lightning payment
+//! - the claim pays the buyer, and needs the preimage of the other payment
 //! - the refund pays the seller, and needs a height
 //! - the release pays the seller without condition. The buyer only signs it if
 //!   the swap fails before paying.

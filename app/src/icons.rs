@@ -22,8 +22,6 @@ icons! {
     RECEIVE: r#"<path d="M18 6L6 18M6 8.500V18H15.500"/>"#;
     SEND: r#"<path d="M6 18L18 6M8.500 6H18V15.500"/>"#;
     SWAP: r#"<path d="M4 8.500H19M15 4.500L19 8.500L15 12.500M20 15.500H5M9 11.500L5 15.500L9 19.500"/>"#;
-    #[cfg(feature = "swap")]
-    LIGHTNING: r#"<path d="M13 3L5 13.500H11.500L10.500 21L19 10.200H12.500Z"/>"#;
     BACK: r#"<path d="M15 5L8 12L15 19"/>"#;
     NEXT: r#"<path d="M9 5L16 12L9 19"/>"#;
     MORE: r#"<path d="M5 12H5.010M12 12H12.010M19 12H19.010" stroke-width="3"/>"#;

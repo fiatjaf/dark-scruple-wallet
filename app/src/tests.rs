@@ -50,10 +50,6 @@ fn buttons_open_screens() {
     for (key, screen) in [
         ("Receive", Screen::Receive),
         ("Send", Screen::Pay),
-        #[cfg(feature = "swap")]
-        ("Swap", Screen::Market),
-        #[cfg(feature = "swap")]
-        ("Sats", Screen::Sats),
         ("More", Screen::More),
         ("See all", Screen::Activity),
     ] {
@@ -92,39 +88,6 @@ fn payments_are_checked() {
     }
     tap(&mut runtime, "Max");
     assert_eq!(runtime.state.pay.amount.text, "12.51233067");
-}
-
-#[cfg(feature = "swap")]
-#[test]
-fn offers_can_be_looked_at() {
-    let mut runtime = scene("market");
-    let offer = runtime.state.market.offers[0].clone();
-    tap(&mut runtime, &offer.pubkey);
-    assert_eq!(runtime.state.screen(), Some(&Screen::Take(offer)));
-    assert!(runtime.find("Buy").is_some());
-    // Taken by somebody else in the meantime
-    assert!(scene("take-gone").find("Buy").is_none());
-}
-
-#[cfg(feature = "swap")]
-#[test]
-fn offers_are_checked() {
-    let mut runtime = scene("new-offer");
-    for (coins, sats, problem) in [
-        ("", "1", "Enter an amount"),
-        ("0", "1", "Enter an amount"),
-        ("1", "", "Enter a whole number"),
-        ("1", "0", "Enter a whole number"),
-        ("1", "1.5", "Enter a whole number"),
-    ] {
-        runtime.state.swap.coins = rune::TextEdit::new(coins);
-        runtime.state.swap.sats = rune::TextEdit::new(sats);
-        tap(&mut runtime, "Publish the offer");
-        let error = runtime.state.error.clone().unwrap_or_default();
-        assert!(error.starts_with(problem), "{coins} {sats}: {error}");
-    }
-    tap(&mut runtime, "Buy coins");
-    assert_eq!(runtime.state.swap.side, dsw_swap::Side::Buy);
 }
 
 #[test]

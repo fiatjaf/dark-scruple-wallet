@@ -23,9 +23,9 @@ use crate::{
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Role {
-    /// Has Dark Scruple coins, funds the escrow, and gets paid over Lightning
+    /// Has Dark Scruple coins, funds the escrow, and gets paid elsewhere
     Seller,
-    /// Pays over Lightning, and claims the escrow
+    /// Pays elsewhere, and claims the escrow
     Buyer,
 }
 

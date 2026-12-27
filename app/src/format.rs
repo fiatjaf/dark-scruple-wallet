@@ -6,36 +6,6 @@ pub fn coins(amount: Amount) -> String {
     format!("{amount} {TICKER}")
 }
 
-#[cfg(feature = "swap")]
-pub fn number(value: u64) -> String {
-    let digits = value.to_string();
-    let mut grouped = String::new();
-    for (idx, digit) in digits.chars().enumerate() {
-        if idx > 0 && (digits.len() - idx).is_multiple_of(3) {
-            grouped.push(',');
-        }
-        grouped.push(digit);
-    }
-    grouped
-}
-
-#[cfg(feature = "swap")]
-pub fn sats(value: u64) -> String {
-    format!("{} sats", number(value))
-}
-
-#[cfg(feature = "swap")]
-/// Sats per coin, with a fraction only where it matters
-pub fn price(price: f64) -> String {
-    let price = if price < 100.0 {
-        let text = format!("{price:.4}");
-        text.trim_end_matches('0').trim_end_matches('.').to_owned()
-    } else {
-        number(price.round() as u64)
-    };
-    format!("{price} sats per {TICKER}")
-}
-
 /// Year, month and day of a Unix time, in UTC
 fn civil(time: u64) -> (i64, u32, u32) {
     // Algorithm by Howard Hinnant, `civil_from_days`
@@ -157,18 +127,6 @@ mod tests {
             let (year, month, day) = civil(time);
             assert_eq!(from_civil(year, month, day), Some(time));
         }
-    }
-
-    #[cfg(feature = "swap")]
-    #[test]
-    fn numbers() {
-        assert_eq!(number(0), "0");
-        assert_eq!(number(999), "999");
-        assert_eq!(number(1_000), "1,000");
-        assert_eq!(number(1_234_567), "1,234,567");
-        assert!(price(0.5).starts_with("0.5 sats"));
-        assert!(price(20.0).starts_with("20 sats"));
-        assert!(price(12_345.6).starts_with("12,346 sats"));
     }
 
     #[test]

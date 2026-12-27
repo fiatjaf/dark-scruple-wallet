@@ -1,5 +1,6 @@
 [workspace]
 members = ["core", "swap", "app"]
+default-members = ["core", "app"]
 resolver = "2"
 
 [workspace.package]
@@ -25,7 +26,6 @@ shardtree = "0.8.2"
 sneed = "0.0.22"
 temp-dir = "0.2.0"
 thiserror = "2"
-tokio = { version = "1.50", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
 tracing = "0.1"
 ureq = { version = "2.12", features = ["json"] }
 zcash_note_encryption = "0.5.1"
@@ -38,7 +38,6 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "84c442d34776d0c3dd258
 dark_scruple_types = { path = "../dark-scruple/types" }
 
 dsw_core = { path = "core" }
-dsw_swap = { path = "swap" }
 
 # Proving and trial decryption are unusably slow without optimizations
 [profile.dev]
