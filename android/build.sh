@@ -79,7 +79,7 @@ mkdir -p "$OUT/dex" "$OUT/apk/lib/$ABI" dist
 "$TOOLS/aapt2" link -I "$JAR" --manifest android/AndroidManifest.xml \
   --auto-add-overlay -o "$OUT/unaligned.apk" "$OUT/res.zip"
 kotlinc -cp "$JAR" -jvm-target 11 -d "$OUT/classes.jar" \
-  "$RUNE"/android/src/main/java/dev/rune/*.kt
+  "$RUNE"/android/src/main/java/dev/rune/*.kt android/src/*.kt
 KOTLIN="$(cd "$(dirname "$(readlink -f "$(command -v kotlinc)")")/.." && pwd)"
 STDLIB="$(find "$KOTLIN" -name kotlin-stdlib.jar | head -n 1)"
 "$TOOLS/d8" --release --lib "$JAR" --min-api 26 --output "$OUT/dex" \
