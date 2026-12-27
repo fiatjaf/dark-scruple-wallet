@@ -33,7 +33,7 @@ zcash_note_encryption = "0.5.1"
 zeroize = "1"
 zip32 = "0.3"
 
-rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "84c442d34776d0c3dd258e0d555aa613fba2e272" }
 
 # The chain that this is a wallet for
 dark_scruple_types = { path = "../dark-scruple/types" }
