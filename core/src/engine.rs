@@ -11,19 +11,13 @@ use std::{
 
 use anyhow::Context as _;
 use dark_scruple_types::light::{Info, Status};
-use dark_scruple_types::{
-    Amount, ShieldedAddress, Transaction, Txid,
-    orchard::{Anchor, FullViewingKey, MerklePath, Note, Nullifier, Scope},
-};
+use dark_scruple_types::{Amount, ShieldedAddress, Txid};
 use parking_lot::{Condvar, Mutex};
 
 use crate::{
     client::{self, Birthday, Client},
     keys::Keys,
-    wallet::{
-        Balance, Entry, EscrowChange, EscrowNote, Finished, Order, Prepared,
-        Source, Wallet,
-    },
+    wallet::{Balance, Entry, Finished, Order, Prepared, Source, Wallet},
 };
 
 /// Blocks in each request. Few enough to show progress on slow connections.
@@ -38,10 +32,6 @@ pub enum Kind {
     /// From scruple
     Deposited,
     Sent,
-    /// Into the escrow of a swap
-    ToSwap,
-    /// Out of the escrow of a swap
-    FromSwap,
     /// Only paid a fee, for example to cancel another transaction
     ToSelf,
 }
@@ -144,13 +134,6 @@ pub enum Submission {
     Accepted,
     /// The server could not be reached. The wallet will keep trying.
     Queued,
-}
-
-/// A transaction that funds an escrow, which was not sent to anyone
-pub struct Funding {
-    pub transaction: Transaction,
-    /// The one that is in the escrow
-    pub note: Note,
 }
 
 pub struct Engine(Arc<Shared>);
@@ -302,83 +285,6 @@ impl Engine {
                 Ok(Submission::Queued)
             }
         }
-    }
-
-    /// Create a transaction that pays into an escrow, which has to be watched
-    /// already. Its notes are reserved until it is mined, or given up with
-    /// [`Self::release`]. Takes a few seconds.
-    pub fn fund_escrow(
-        &self,
-        fvk: &FullViewingKey,
-        value: Amount,
-    ) -> anyhow::Result<Funding> {
-        let _guard = self.0.sending.lock();
-        let address = ShieldedAddress(fvk.address_at(0u32, Scope::External));
-        let prepared = self.0.state.lock().wallet()?.prepare(Order {
-            payment: Some((address, value)),
-            is_escrow: true,
-        })?;
-        let finished = prepared.finish()?;
-        let ivk = fvk.to_ivk(Scope::External);
-        let bundle = &finished.transaction.orchard_bundle;
-        let [(_, note)] = bundle.decrypt_outputs_with_keys(&[ivk])[..] else {
-            anyhow::bail!("expected a single escrow note");
-        };
-        self.0
-            .state
-            .lock()
-            .wallet()?
-            .add_outgoing(&finished, unix_time())?;
-        self.0.publish()?;
-        Ok(Funding {
-            transaction: finished.transaction,
-            note,
-        })
-    }
-
-    /// Transactions of [`Self::fund_escrow`] that were not mined yet
-    pub fn held_transactions(&self) -> anyhow::Result<Vec<Txid>> {
-        Ok(self.0.state.lock().wallet()?.held_transactions())
-    }
-
-    /// Give up a transaction that nobody has seen
-    pub fn release(&self, txid: &Txid) -> anyhow::Result<()> {
-        self.0.state.lock().wallet()?.remove_outgoing(txid)?;
-        self.0.publish()
-    }
-
-    pub fn swap_address(&self) -> anyhow::Result<ShieldedAddress> {
-        Ok(self.0.state.lock().wallet()?.swap_address())
-    }
-
-    pub fn watch_escrow(&self, fvk: &FullViewingKey) -> anyhow::Result<()> {
-        self.0.state.lock().wallet()?.watch_escrow(fvk)
-    }
-
-    pub fn forget_escrow(&self, fvk: &FullViewingKey) -> anyhow::Result<()> {
-        self.0.state.lock().wallet()?.forget_escrow(fvk)
-    }
-
-    pub fn escrow_notes(
-        &self,
-        fvk: &FullViewingKey,
-    ) -> anyhow::Result<Vec<EscrowNote>> {
-        Ok(self.0.state.lock().wallet()?.escrow_notes(fvk))
-    }
-
-    pub fn escrow_witness(
-        &self,
-        nullifier: &Nullifier,
-    ) -> anyhow::Result<(Anchor, MerklePath)> {
-        self.0.state.lock().wallet()?.escrow_witness(nullifier)
-    }
-
-    /// Send a transaction of a swap. The wallet does not try again by itself.
-    pub fn submit_for_swap(
-        &self,
-        transaction: &Transaction,
-    ) -> Result<(), client::Error> {
-        self.0.client().submit(transaction)
     }
 
     /// Scan everything again
@@ -708,15 +614,11 @@ fn activity(wallet: &Wallet, entry: &Entry, tip: Option<u32>) -> Activity {
         .unwrap_or(Amount::ZERO);
     let payment = sent.and_then(|sent| sent.payment);
     let mut address = None;
-    let (kind, amount) = match (entry.source, entry.escrow, payment) {
-        (Source::Coinbase, _, _) => (Kind::Mined, entry.received),
-        (Source::Deposit(..), _, _) => (Kind::Deposited, entry.received),
-        (_, Some(EscrowChange::Spent(_)), _) if !is_ours => {
-            (Kind::FromSwap, entry.received)
-        }
+    let (kind, amount) = match (entry.source, payment) {
+        (Source::Coinbase, _) => (Kind::Mined, entry.received),
+        (Source::Deposit(..), _) => (Kind::Deposited, entry.received),
         _ if !is_ours => (Kind::Received, entry.received),
-        (_, Some(EscrowChange::Funded(value)), _) => (Kind::ToSwap, value),
-        (_, _, Some((receiver, value))) => {
+        (_, Some((receiver, value))) => {
             address = Some(receiver.to_string());
             (Kind::Sent, value)
         }
@@ -773,7 +675,6 @@ mod tests {
         assert!(at(Some(10), Some(13)).is_catching_up());
         assert!(at(None, Some(0)).is_catching_up());
         assert!(at(Some(10), None).is_catching_up());
-        // Swaps are stricter
         assert!(!at(Some(10), Some(11)).is_synced());
     }
 

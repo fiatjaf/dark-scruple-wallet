@@ -286,17 +286,12 @@ fn title(entry: &Activity) -> &'static str {
         Kind::Deposited => "Deposited from scruple",
         Kind::Sent if is_pending => "Sending",
         Kind::Sent => "Sent",
-        Kind::ToSwap => "Put into a swap",
-        Kind::FromSwap => "Received from a swap",
         Kind::ToSelf => "Returned to yourself",
     }
 }
 
 fn is_incoming(kind: Kind) -> bool {
-    matches!(
-        kind,
-        Kind::Received | Kind::FromSwap | Kind::Mined | Kind::Deposited
-    )
+    matches!(kind, Kind::Received | Kind::Mined | Kind::Deposited)
 }
 
 fn signed(app: &App, entry: &Activity) -> String {
@@ -315,7 +310,6 @@ fn entry_row(app: &App, entry: &Activity) -> El {
         Kind::Received | Kind::Deposited => &icons::RECEIVE,
         Kind::Mined => &icons::PICKAXE,
         Kind::Sent => &icons::SEND,
-        Kind::ToSwap | Kind::FromSwap => &icons::SWAP,
         Kind::ToSelf => &icons::REFRESH,
     };
     let time = entry.time.map_or("Pending".to_owned(), ago);

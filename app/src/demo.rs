@@ -126,8 +126,7 @@ fn home(app: &mut App) {
         id: id(byte).to_string(),
         kind,
         amount: Amount::from_grains(grains),
-        fee: matches!(kind, Kind::Sent | Kind::ToSwap)
-            .then_some(Amount::from_grains(1_500)),
+        fee: (kind == Kind::Sent).then_some(Amount::from_grains(1_500)),
         time: Some(now - minutes * 60),
         height,
         confirmations: height.map_or(0, |height| 48_220 - height + 1),
@@ -138,8 +137,8 @@ fn home(app: &mut App) {
     let mut activity = vec![
         entry(1, Kind::Sent, 125_000_000, 1, None),
         entry(2, Kind::Received, 40_000_000, 34, Some(48_190)),
-        entry(3, Kind::ToSwap, 500_010_000, 60 * 26, Some(46_800)),
-        entry(4, Kind::FromSwap, 2_000_000_000, 60 * 80, Some(43_500)),
+        entry(3, Kind::Sent, 500_010_000, 60 * 26, Some(46_800)),
+        entry(4, Kind::Received, 2_000_000_000, 60 * 80, Some(43_500)),
         entry(5, Kind::Received, 1_234_567, 60 * 24 * 40, Some(1_200)),
         entry(6, Kind::Mined, 90_000, 60 * 24 * 41, Some(1_100)),
     ];

@@ -1,6 +1,5 @@
 //! The seed phrase, and what derives from it. Everything belongs to the account
-//! that the dark scruple node's own wallet uses for payments, and to that of
-//! ../swap-market.
+//! that the dark scruple node's own wallet uses for payments.
 
 use anyhow::{Context as _, anyhow};
 use bip39::{Language, Mnemonic, MnemonicType, Seed};
@@ -17,10 +16,6 @@ use zeroize::Zeroizing;
 const COIN_TYPE: u32 = 0x5448_4f52;
 
 const ACCOUNT: u32 = 0;
-
-/// Addresses from here on are for swaps, one for each. They are found without
-/// remembering them, like all others.
-const SWAP_ADDRESSES: u32 = 1 << 31;
 
 /// A new 24-word seed phrase
 pub fn generate_phrase() -> Zeroizing<String> {
@@ -73,11 +68,6 @@ impl Keys {
         Ok(SpendAuthorizingKey::from(&spending_key(&self.seed)?))
     }
 
-    /// Another one that nobody has seen before
-    pub fn swap_address(&self) -> ShieldedAddress {
-        self.address(SWAP_ADDRESSES | rand::random::<u32>())
-    }
-
     /// Nobody can tell whether two addresses belong to the same wallet
     pub fn address(&self, index: u32) -> ShieldedAddress {
         ShieldedAddress(self.fvk.address_at(index, Scope::External))
@@ -111,7 +101,6 @@ mod tests {
         let same = Keys::from_phrase(&phrase).unwrap();
         assert_eq!(keys.address(0), same.address(0));
         assert_ne!(keys.address(0), keys.address(1));
-        assert_ne!(keys.swap_address(), keys.swap_address());
         assert!(Keys::from_phrase("abandon abandon").is_err());
     }
 }

@@ -551,7 +551,6 @@ impl App {
         };
         let order = Order {
             payment: Some(payment),
-            is_escrow: false,
         };
         let estimated = order.clone();
         self.run(

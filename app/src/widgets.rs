@@ -264,12 +264,6 @@ pub fn qr(content: &str) -> El {
     /// What fits into a card on a narrow phone
     const MAX_SIZE: f32 = 288.0;
     const QUIET: f32 = 3.0;
-    // Codes of capital letters are smaller, and invoices allow them
-    let content = if content.starts_with("ln") {
-        content.to_uppercase()
-    } else {
-        content.to_owned()
-    };
     let level = qrcode::EcLevel::L;
     let Ok(code) = qrcode::QrCode::with_error_correction_level(content, level)
     else {

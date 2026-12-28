@@ -19,9 +19,8 @@ use dark_scruple_types::{
     Amount, BlockHash, MainBlockHash, ShieldedAddress, Transaction, Txid,
     authorization,
     orchard::{
-        self as types_orchard, Anchor, FullViewingKey, IncomingViewingKey,
-        MerkleHashOrchard, MerklePath, Note, NoteValue, Nullifier, Scope,
-        ShardTreeDb, ShardTreeDbTxn, ShardTreeStore,
+        self as types_orchard, IncomingViewingKey, MerkleHashOrchard, Note,
+        NoteValue, Nullifier, ShardTreeDb, ShardTreeDbTxn, ShardTreeStore,
         shardtree_db::CheckpointId,
     },
 };
@@ -47,13 +46,9 @@ pub const ANCHOR_DEPTH: u32 = 3;
 /// Blocks that can be disconnected without scanning again from the birthday
 pub const MAX_REORG: u32 = 100;
 
-/// What the transactions of a swap pay. The same as in ../swap-market, where
-/// both parties rely on it.
-pub const SWAP_FEE: Amount = Amount::from_grains(10_000);
-
 /// Has another name whenever the format of [`Data`] changes. A wallet whose
 /// data is missing scans everything again.
-const DATA_DB: &str = "wallet-3";
+const DATA_DB: &str = "wallet-4";
 
 /// Keeps transactions, and the time to prove them, reasonable
 const MAX_SPENDS: usize = 50;
@@ -69,16 +64,6 @@ pub enum Error {
     InconsistentBlocks,
     #[error("The transaction is not pending any more")]
     NotPending,
-    #[error("The escrow needs a few more confirmations")]
-    EscrowNotReady,
-}
-
-/// Identifies the escrow of a swap. It is the public key that both parties hold
-/// together.
-type EscrowId = [u8; 32];
-
-fn escrow_id(fvk: &FullViewingKey) -> EscrowId {
-    fvk.to_bytes()[..32].try_into().expect("32 of 96 bytes")
 }
 
 pub struct WalletEnv;
@@ -107,9 +92,6 @@ const TREE_DBS: [&str; ShardTreeDb::<WalletEnv>::NUM_DBS as usize] = [
 #[derive(Clone, Debug, Deserialize, Serialize)]
 struct OwnedNote {
     note: Note,
-    /// Set if it is in an escrow, so that it does not belong to this wallet
-    /// alone
-    escrow: Option<EscrowId>,
     height: u32,
     position: u64,
     /// Height of the block that spent it, and the transaction
@@ -125,13 +107,6 @@ pub enum Source {
     Deposit(MainBlockHash, u32),
 }
 
-/// What a transaction did to the escrow of a swap
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub enum EscrowChange {
-    Funded(Amount),
-    Spent(Amount),
-}
-
 /// How a block, or a pending transaction, changed the balance
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Entry {
@@ -143,7 +118,6 @@ pub struct Entry {
     /// Total of our notes that were spent
     pub spent: Amount,
     pub fee: Amount,
-    pub escrow: Option<EscrowChange>,
 }
 
 /// What only the sender knows about a payment, since transactions do not tell
@@ -159,9 +133,6 @@ struct Outgoing {
     transaction: Transaction,
     compact: CompactTx,
     mined: Option<u32>,
-    /// Whether it only reserves its notes, until a swap submits it, or releases
-    /// it with [`Wallet::remove_outgoing`]
-    held: bool,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -175,23 +146,11 @@ struct Data {
     /// Recent blocks that were scanned, which have a checkpoint in the tree
     blocks: BTreeMap<u32, BlockHash>,
     address_index: u32,
-    /// Viewing keys of escrows to look for
-    escrows: BTreeMap<EscrowId, Vec<u8>>,
     notes: Vec<OwnedNote>,
     /// Oldest first
     entries: Vec<Entry>,
     outbox: Vec<Outgoing>,
     sent: BTreeMap<Txid, Sent>,
-}
-
-/// A note that is in an escrow
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct EscrowNote {
-    pub nullifier: Nullifier,
-    pub value: Amount,
-    pub height: u32,
-    /// Height of the block that spent it, and the transaction
-    pub spent: Option<(u32, Txid)>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -205,8 +164,6 @@ pub struct Balance {
 #[derive(Clone, Debug, Default)]
 pub struct Order {
     pub payment: Option<(ShieldedAddress, Amount)>,
-    /// Whether the payment funds an escrow. Then it only reserves its notes.
-    pub is_escrow: bool,
 }
 
 /// Everything that is needed to prove a transaction, without the wallet
@@ -251,12 +208,7 @@ impl Order {
     /// The fee when spending the specified number of notes
     fn fee(&self, spends: usize) -> Amount {
         let outputs = usize::from(self.payment.is_some()) + 1;
-        let fee = standard_fee(spends.max(outputs));
-        if self.is_escrow {
-            fee.max(SWAP_FEE)
-        } else {
-            fee
-        }
+        standard_fee(spends.max(outputs))
     }
 }
 
@@ -295,16 +247,14 @@ pub struct Finished {
 }
 
 /// Trial decryption of many actions at once. Returns the notes that belong to
-/// the wallet, or to an escrow, by the action's position.
+/// the wallet, by the action's position.
 fn decrypt(
-    viewers: &[(IncomingViewingKey, Option<EscrowId>)],
+    ivks: &[IncomingViewingKey],
     actions: &[orchard::note_encryption::CompactAction],
-) -> HashMap<usize, (Note, Option<EscrowId>)> {
+) -> HashMap<usize, Note> {
     const CHUNK: usize = 256;
-    let ivks: Vec<_> = viewers
-        .iter()
-        .map(|(ivk, _)| PreparedIncomingViewingKey::new(ivk))
-        .collect();
+    let ivks: Vec<_> =
+        ivks.iter().map(PreparedIncomingViewingKey::new).collect();
     actions
         .par_chunks(CHUNK)
         .enumerate()
@@ -321,14 +271,13 @@ fn decrypt(
             .into_iter()
             .enumerate()
             .filter_map(move |(idx, found)| {
-                let ((note, _address), key) = found?;
-                let found = (Note::wrap(note), viewers[key].1);
-                Some((chunk_idx * CHUNK + idx, found))
+                let ((note, _address), _key) = found?;
+                Some((chunk_idx * CHUNK + idx, Note::wrap(note)))
             })
             .collect::<Vec<_>>()
         })
         // Dummy outputs that pad a transaction
-        .filter(|(_, (note, _))| note.value() != Amount::ZERO)
+        .filter(|(_, note)| note.value() != Amount::ZERO)
         .collect()
 }
 
@@ -388,7 +337,7 @@ impl Wallet {
             *wallet.data.owner.get_or_insert(owner) == owner,
             "The wallet data belongs to another recovery phrase"
         );
-        wallet.index_notes()?;
+        wallet.index_notes();
         wallet.update_pending()?;
         Ok(wallet)
     }
@@ -400,120 +349,28 @@ impl Wallet {
         Ok(())
     }
 
-    fn index_notes(&mut self) -> anyhow::Result<()> {
+    fn index_notes(&mut self) {
         self.by_nullifier.clear();
         for idx in 0..self.data.notes.len() {
-            self.index_note(idx)?;
+            self.index_note(idx);
         }
-        Ok(())
     }
 
-    fn index_note(&mut self, idx: usize) -> anyhow::Result<()> {
-        let owned = &self.data.notes[idx];
-        let nullifier = match &owned.escrow {
-            None => owned.note.nullifier(&self.keys.fvk),
-            Some(id) => owned.note.nullifier(&self.escrow_key(id)?),
-        };
+    fn index_note(&mut self, idx: usize) {
+        let nullifier = self.data.notes[idx].note.nullifier(&self.keys.fvk);
         self.by_nullifier.insert(nullifier_bytes(&nullifier), idx);
-        Ok(())
-    }
-
-    fn escrow_key(&self, id: &EscrowId) -> anyhow::Result<FullViewingKey> {
-        self.data
-            .escrows
-            .get(id)
-            .and_then(|key| key.as_slice().try_into().ok())
-            .and_then(FullViewingKey::from_bytes)
-            .context("the escrow is unknown")
-    }
-
-    /// Keys that find notes, and which escrow they belong to, if any
-    fn viewers(
-        &self,
-    ) -> anyhow::Result<Vec<(IncomingViewingKey, Option<EscrowId>)>> {
-        let own = self.keys.ivks.iter().map(|ivk| Ok((ivk.clone(), None)));
-        let escrows = self.data.escrows.keys().map(|id| {
-            let ivk = self.escrow_key(id)?.to_ivk(Scope::External);
-            Ok((ivk, Some(*id)))
-        });
-        own.chain(escrows).collect()
-    }
-
-    /// Look for the notes of an escrow in blocks that follow
-    pub fn watch_escrow(&mut self, fvk: &FullViewingKey) -> anyhow::Result<()> {
-        self.data
-            .escrows
-            .insert(escrow_id(fvk), fvk.to_bytes().to_vec());
-        self.save()
-    }
-
-    /// Forget an escrow. Every one that is watched makes scanning slower.
-    pub fn forget_escrow(
-        &mut self,
-        fvk: &FullViewingKey,
-    ) -> anyhow::Result<()> {
-        let id = escrow_id(fvk);
-        if self.data.escrows.remove(&id).is_some() {
-            self.data.notes.retain(|note| note.escrow != Some(id));
-            self.save()?;
-            self.index_notes()?;
-            self.update_pending()?;
-        }
-        Ok(())
-    }
-
-    /// Notes of an escrow that is watched
-    pub fn escrow_notes(&self, fvk: &FullViewingKey) -> Vec<EscrowNote> {
-        let id = escrow_id(fvk);
-        self.data
-            .notes
-            .iter()
-            .filter(|note| note.escrow == Some(id))
-            .map(|note| EscrowNote {
-                nullifier: note.note.nullifier(fvk),
-                value: note.note.value(),
-                height: note.height,
-                spent: note.spent,
-            })
-            .collect()
-    }
-
-    /// What it takes to spend a note of an escrow
-    pub fn escrow_witness(
-        &self,
-        nullifier: &Nullifier,
-    ) -> anyhow::Result<(Anchor, MerklePath)> {
-        let note = self
-            .by_nullifier
-            .get(&nullifier_bytes(nullifier))
-            .map(|idx| &self.data.notes[*idx])
-            .ok_or(Error::EscrowNotReady)?;
-        let is_ready = self.tip().is_some_and(|(tip, _)| {
-            note.height.saturating_add(ANCHOR_DEPTH) <= tip
-        });
-        anyhow::ensure!(is_ready, Error::EscrowNotReady);
-        let depth = self.anchor_depth(Error::EscrowNotReady)?;
-        // The transaction is dropped, and changes nothing
-        let (tree, _txn) = self.load_tree(self.env.write_txn()?)?;
-        let anchor = tree
-            .root_at_checkpoint_depth(Some(depth))?
-            .context("the anchor is unknown")?;
-        let path = tree
-            .witness_at_checkpoint_depth(note.position.into(), depth)?
-            .context("the position of a note is unknown")?;
-        Ok((anchor.into(), path.into()))
     }
 
     /// [`ANCHOR_DEPTH`], if the tree has a checkpoint for each block that it
     /// counts
-    fn anchor_depth(&self, otherwise: Error) -> anyhow::Result<usize> {
+    fn anchor_depth(&self) -> anyhow::Result<usize> {
         let is_known = self.tip().is_some_and(|(tip, _)| {
             (0..=ANCHOR_DEPTH).all(|depth| {
                 tip.checked_sub(depth)
                     .is_some_and(|height| self.block_hash(height).is_some())
             })
         });
-        anyhow::ensure!(is_known, otherwise);
+        anyhow::ensure!(is_known, Error::NotEnoughFunds);
         Ok(ANCHOR_DEPTH as usize)
     }
 
@@ -632,7 +489,7 @@ impl Wallet {
         }
         self.commit(tree, txn, &data)?;
         self.data = data;
-        self.index_notes()?;
+        self.index_notes();
         self.update_pending()
     }
 
@@ -664,7 +521,7 @@ impl Wallet {
                 .iter()
                 .chain(block.transactions.iter().flat_map(|tx| &tx.actions))
         }))?;
-        let mut found = decrypt(&self.viewers()?, &actions);
+        let mut found = decrypt(&self.keys.ivks, &actions);
 
         // Changes go to a copy, so that an error leaves the wallet as it was
         let previous = self.data.clone();
@@ -677,7 +534,7 @@ impl Wallet {
         );
         if result.is_err() {
             self.data = previous;
-            self.index_notes()?;
+            self.index_notes();
         }
         result?;
         self.update_pending()
@@ -687,7 +544,7 @@ impl Wallet {
         &mut self,
         blocks: &[CompactBlock],
         actions: &[orchard::note_encryption::CompactAction],
-        found: &mut HashMap<usize, (Note, Option<EscrowId>)>,
+        found: &mut HashMap<usize, Note>,
         chain_height: u32,
         last_height: u32,
     ) -> anyhow::Result<()> {
@@ -726,9 +583,8 @@ impl Wallet {
                         received: note.value(),
                         spent: Amount::ZERO,
                         fee: Amount::ZERO,
-                        escrow: None,
                     });
-                    self.add_note(note, None, block.height, position)?;
+                    self.add_note(note, block.height, position);
                 }
                 position += 1;
             }
@@ -747,35 +603,22 @@ impl Wallet {
             for (source, tx) in bundles {
                 let mut received = Vec::new();
                 let mut spent = Vec::new();
-                let mut escrow = None;
                 for _ in &tx.actions {
                     let action = &actions[action_idx];
                     let nullifier = action.nullifier().to_bytes();
                     if let Some(idx) = self.by_nullifier.get(&nullifier) {
                         let note = &mut self.data.notes[*idx];
                         note.spent = Some((block.height, tx.txid));
-                        let value = note.note.value();
-                        match note.escrow {
-                            None => spent.push(value),
-                            Some(_) => {
-                                escrow = Some(EscrowChange::Spent(value));
-                            }
-                        }
+                        spent.push(note.note.value());
                     }
                     let note = found.remove(&action_idx);
                     leaves.push((
                         MerkleHashOrchard::from_cmx(&action.cmx()),
                         note.is_some(),
                     ));
-                    if let Some((note, owner)) = note {
-                        match owner {
-                            None => received.push(note.value()),
-                            Some(_) => {
-                                escrow =
-                                    Some(EscrowChange::Funded(note.value()));
-                            }
-                        }
-                        self.add_note(note, owner, block.height, position)?;
+                    if let Some(note) = note {
+                        received.push(note.value());
+                        self.add_note(note, block.height, position);
                     }
                     action_idx += 1;
                     position += 1;
@@ -790,7 +633,6 @@ impl Wallet {
                         received: sum(received)?,
                         spent: sum(spent)?,
                         fee: tx.fee,
-                        escrow,
                     });
                 }
             }
@@ -853,21 +695,14 @@ impl Wallet {
         self.commit(tree, txn, &self.data)
     }
 
-    fn add_note(
-        &mut self,
-        note: Note,
-        escrow: Option<EscrowId>,
-        height: u32,
-        position: u64,
-    ) -> anyhow::Result<()> {
+    fn add_note(&mut self, note: Note, height: u32, position: u64) {
         self.data.notes.push(OwnedNote {
             note,
-            escrow,
             height,
             position,
             spent: None,
         });
-        self.index_note(self.data.notes.len() - 1)
+        self.index_note(self.data.notes.len() - 1);
     }
 
     /// A transaction that spends our notes was mined. It may be one from the
@@ -913,7 +748,7 @@ impl Wallet {
         }
         self.commit(tree, txn, &data)?;
         self.data = data;
-        self.index_notes()?;
+        self.index_notes();
         self.update_pending()
     }
 
@@ -943,31 +778,21 @@ impl Wallet {
         });
         let actions =
             parse_actions(transactions.values().flat_map(|tx| &tx.actions))?;
-        let mut found = decrypt(&self.viewers()?, &actions);
+        let mut found = decrypt(&self.keys.ivks, &actions);
         let mut pending = Vec::new();
         let mut pending_spends = BTreeSet::new();
         let mut action_idx = 0;
         for tx in transactions.values() {
             let mut received = Vec::new();
             let mut spent = Vec::new();
-            let mut escrow = None;
             for _ in &tx.actions {
                 let nullifier = actions[action_idx].nullifier().to_bytes();
                 if let Some(idx) = self.by_nullifier.get(&nullifier) {
                     pending_spends.insert(*idx);
-                    let note = &self.data.notes[*idx];
-                    let value = note.note.value();
-                    match note.escrow {
-                        None => spent.push(value),
-                        Some(_) => escrow = Some(EscrowChange::Spent(value)),
-                    }
+                    spent.push(self.data.notes[*idx].note.value());
                 }
-                match found.remove(&action_idx) {
-                    Some((note, None)) => received.push(note.value()),
-                    Some((note, Some(_))) => {
-                        escrow = Some(EscrowChange::Funded(note.value()));
-                    }
-                    None => (),
+                if let Some(note) = found.remove(&action_idx) {
+                    received.push(note.value());
                 }
                 action_idx += 1;
             }
@@ -980,7 +805,6 @@ impl Wallet {
                 received: sum(received)?,
                 spent: sum(spent)?,
                 fee: tx.fee,
-                escrow,
             });
         }
         self.pending = pending;
@@ -1002,9 +826,7 @@ impl Wallet {
 
     pub fn balance(&self) -> anyhow::Result<Balance> {
         let unspent = |(idx, note): &(usize, &OwnedNote)| {
-            note.spent.is_none()
-                && note.escrow.is_none()
-                && !self.pending_spends.contains(idx)
+            note.spent.is_none() && !self.pending_spends.contains(idx)
         };
         let confirmed = sum(self
             .data
@@ -1032,21 +854,6 @@ impl Wallet {
         self.data.sent.get(txid)
     }
 
-    /// An address for what a swap pays to this wallet
-    pub fn swap_address(&self) -> ShieldedAddress {
-        self.keys.swap_address()
-    }
-
-    /// Transactions that reserve notes for a swap, and were not mined yet
-    pub fn held_transactions(&self) -> Vec<Txid> {
-        self.data
-            .outbox
-            .iter()
-            .filter(|outgoing| outgoing.held && outgoing.mined.is_none())
-            .map(|outgoing| outgoing.compact.txid)
-            .collect()
-    }
-
     /// Whether [`Self::prepare_replacement`] can replace a transaction
     pub fn is_replaceable(&self, txid: &Txid) -> bool {
         self.unmined(txid).is_some()
@@ -1054,9 +861,7 @@ impl Wallet {
 
     fn unmined(&self, txid: &Txid) -> Option<&Outgoing> {
         self.data.outbox.iter().find(|outgoing| {
-            outgoing.mined.is_none()
-                && !outgoing.held
-                && outgoing.compact.txid == *txid
+            outgoing.mined.is_none() && outgoing.compact.txid == *txid
         })
     }
 
@@ -1067,7 +872,6 @@ impl Wallet {
             .iter()
             .filter(|outgoing| {
                 outgoing.mined.is_none()
-                    && !outgoing.held
                     && !self
                         .mempool
                         .iter()
@@ -1096,7 +900,6 @@ impl Wallet {
             .enumerate()
             .filter(|(idx, note)| {
                 note.spent.is_none()
-                    && note.escrow.is_none()
                     && note.height.saturating_add(ANCHOR_DEPTH) <= tip
                     && (replaced.contains(idx)
                         || !self.pending_spends.contains(idx))
@@ -1160,7 +963,6 @@ impl Wallet {
         } else {
             Order {
                 payment: self.sent(&txid).and_then(|sent| sent.payment),
-                is_escrow: false,
             }
         };
         let notes = self.spendable(Some(original));
@@ -1186,7 +988,7 @@ impl Wallet {
         fee: Amount,
         replaces: Option<Txid>,
     ) -> anyhow::Result<Prepared> {
-        let depth = self.anchor_depth(Error::NotEnoughFunds)?;
+        let depth = self.anchor_depth()?;
         let total = sum(notes.iter().map(|note| note.note.value()))?;
         let change = sum([order.value(), fee])
             .ok()
@@ -1251,7 +1053,6 @@ impl Wallet {
             transaction: finished.transaction.clone(),
             compact,
             mined: None,
-            held: finished.order.is_escrow,
         });
         self.save()?;
         self.update_pending()

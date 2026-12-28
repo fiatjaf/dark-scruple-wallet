@@ -5,16 +5,12 @@ use dark_scruple_types::{
     ShieldedAddress, Transaction, authorization,
     light::{self, CompactAction, CompactBlock, CompactTx, TreeState},
     orchard::{
-        Builder, BundleFlags, Frontier, FullViewingKey, NoteValue, Scope,
-        SpendAuthorizingKey, SpendingKey,
+        Builder, Frontier, FullViewingKey, NoteValue, Scope, SpendingKey,
     },
 };
 use dsw_core::{
     keys::{Keys, generate_phrase},
-    wallet::{
-        ANCHOR_DEPTH, Error, EscrowChange, Finished, Order, SWAP_FEE, Source,
-        Wallet,
-    },
+    wallet::{ANCHOR_DEPTH, Error, Finished, Order, Source, Wallet},
 };
 use temp_dir::TempDir;
 
@@ -164,7 +160,6 @@ fn create() -> Fixture {
 fn pay(to: &Wallet, value: u64) -> Order {
     Order {
         payment: Some((to.address(), grains(value))),
-        is_escrow: false,
     }
 }
 
@@ -370,146 +365,6 @@ fn deposits() {
         .checked_sub(sent.transaction.get_fee().unwrap())
         .unwrap();
     assert_eq!(alice.wallet.balance().unwrap().total, left);
-}
-
-/// Pays the escrow note to somebody, as a claim or a refund does
-fn spend_escrow(
-    wallet: &Wallet,
-    key: &SpendingKey,
-    note: dark_scruple_types::orchard::Note,
-    to: ShieldedAddress,
-) -> anyhow::Result<Transaction> {
-    let mut rng = rand::rng();
-    let fvk = FullViewingKey::from(key);
-    let (anchor, path) = wallet.escrow_witness(&note.nullifier(&fvk))?;
-    let mut builder = Builder::new(BundleFlags::ENABLED, false, anchor)?;
-    let value = note.value().checked_sub(SWAP_FEE).unwrap();
-    builder.add_spend(fvk, note, path)?;
-    builder.add_output(to, NoteValue::from_raw(value.to_grains()))?;
-    let (orchard_bundle, _) = builder.build(&mut rng)?.unwrap();
-    let transaction = Transaction {
-        orchard_bundle,
-        withdrawal: None,
-        program: Vec::new(),
-        payload: Vec::new(),
-    }
-    .create_proof(&mut rng)?;
-    let keys = [SpendAuthorizingKey::from(key)];
-    let transaction =
-        authorization::sign_transaction(&mut rng, &keys, transaction)?;
-    authorization::verify_transaction(&transaction)?;
-    Ok(transaction)
-}
-
-#[test]
-fn escrow() {
-    let mut seller = create();
-    let mut buyer = create();
-    let mut chain = Chain::default();
-    let address = seller.wallet.address();
-    chain.mine(coins(address, &[500_000, 100_000]), &[]);
-    chain.mine_empty(ANCHOR_DEPTH);
-    chain.sync(&mut seller.wallet);
-    chain.sync(&mut buyer.wallet);
-
-    let key = SpendingKey::from_bytes([7; 32]).unwrap();
-    let fvk = FullViewingKey::from(&key);
-    for wallet in [&mut seller.wallet, &mut buyer.wallet] {
-        wallet.watch_escrow(&fvk).unwrap();
-    }
-    let order = Order {
-        payment: Some((
-            ShieldedAddress(fvk.address_at(0u32, Scope::External)),
-            grains(300_000),
-        )),
-        is_escrow: true,
-    };
-    // Its notes come back if the swap fails
-    let given_up = send(&mut seller.wallet, order.clone());
-    assert_eq!(seller.wallet.balance().unwrap().spendable, grains(100_000));
-    let txid = given_up.transaction.txid();
-    assert_eq!(seller.wallet.held_transactions(), [txid]);
-    seller.wallet.remove_outgoing(&txid).unwrap();
-    assert_eq!(seller.wallet.balance().unwrap().spendable, grains(600_000));
-
-    // Nobody but the swap submits or replaces it
-    let funding = send(&mut seller.wallet, order);
-    let txid = funding.transaction.txid();
-    assert_eq!(funding.transaction.get_fee().unwrap(), SWAP_FEE);
-    assert!(seller.wallet.missing_transactions().is_empty());
-    assert!(!seller.wallet.is_replaceable(&txid));
-    let left = grains(600_000 - 300_000 - 10_000);
-    assert_eq!(seller.wallet.balance().unwrap().total, left);
-
-    chain.mine(Vec::new(), &[&funding.transaction]);
-    chain.sync(&mut seller.wallet);
-    chain.sync(&mut buyer.wallet);
-    let height = chain.blocks.len() as u32 - 1;
-    assert!(seller.wallet.held_transactions().is_empty());
-    let entry = seller.wallet.entries().next().unwrap();
-    let funded = EscrowChange::Funded(grains(300_000));
-    assert_eq!(entry.escrow, Some(funded));
-    // The escrow belongs to neither
-    assert_eq!(seller.wallet.balance().unwrap().total, left);
-    assert_eq!(buyer.wallet.balance().unwrap().total, Amount::ZERO);
-    assert_eq!(buyer.wallet.entries().count(), 0);
-    let ivk = fvk.to_ivk(Scope::External);
-    let [(_, note)] = funding
-        .transaction
-        .orchard_bundle
-        .decrypt_outputs_with_keys(&[ivk])[..]
-    else {
-        panic!("no escrow note")
-    };
-    let [found] = buyer.wallet.escrow_notes(&fvk)[..] else {
-        panic!("the escrow was not found")
-    };
-    assert_eq!(found.nullifier, note.nullifier(&fvk));
-    assert_eq!((found.height, found.spent), (height, None));
-
-    // A reorg takes the funding back, but not the swap's hold on the notes
-    seller.wallet.rollback(height - 1).unwrap();
-    assert!(seller.wallet.escrow_notes(&fvk).is_empty());
-    assert_eq!(seller.wallet.held_transactions(), [txid]);
-    assert_eq!(seller.wallet.balance().unwrap().spendable, grains(100_000));
-    chain.sync(&mut seller.wallet);
-
-    let to = buyer.wallet.swap_address();
-    let err = spend_escrow(&buyer.wallet, &key, note, to).unwrap_err();
-    assert!(matches!(err.downcast_ref(), Some(Error::EscrowNotReady)));
-    chain.mine_empty(ANCHOR_DEPTH);
-    chain.sync(&mut buyer.wallet);
-    let claim = spend_escrow(&buyer.wallet, &key, note, to).unwrap();
-    buyer
-        .wallet
-        .set_mempool(vec![CompactTx::new(&claim)])
-        .unwrap();
-    assert_eq!(buyer.wallet.balance().unwrap().total, grains(290_000));
-    let spent = Some(EscrowChange::Spent(grains(300_000)));
-    assert_eq!(buyer.wallet.entries().next().unwrap().escrow, spent);
-    chain.mine(Vec::new(), &[&claim]);
-    chain.mine_empty(ANCHOR_DEPTH);
-    chain.sync(&mut buyer.wallet);
-    chain.sync(&mut seller.wallet);
-    let spent = Some((height + ANCHOR_DEPTH + 1, claim.txid()));
-    for wallet in [&buyer.wallet, &seller.wallet] {
-        assert_eq!(wallet.escrow_notes(&fvk)[0].spent, spent);
-    }
-    assert_eq!(buyer.wallet.balance().unwrap().spendable, grains(290_000));
-    assert_eq!(buyer.wallet.entries().count(), 1);
-    assert_eq!(seller.wallet.balance().unwrap().spendable, left);
-
-    // Forgetting it does not change what else is known
-    buyer.wallet.forget_escrow(&fvk).unwrap();
-    assert!(buyer.wallet.escrow_notes(&fvk).is_empty());
-    send(&mut buyer.wallet, pay(&seller.wallet, 200_000));
-    // The phrase alone restores what came out of the escrow
-    let mut restored = open(&buyer.phrase);
-    chain.sync(&mut restored.wallet);
-    assert_eq!(
-        restored.wallet.balance().unwrap().spendable,
-        grains(290_000)
-    );
 }
 
 #[test]
