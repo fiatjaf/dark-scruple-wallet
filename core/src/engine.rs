@@ -48,7 +48,6 @@ pub struct Activity {
     pub fee: Option<Amount>,
     pub time: Option<u64>,
     pub height: Option<u32>,
-    pub confirmations: u32,
     pub txid: Option<Txid>,
     /// Who was paid, if that is known
     pub address: Option<String>,
@@ -589,7 +588,7 @@ impl State {
             max_payment_fee,
             activity: wallet
                 .entries()
-                .map(|entry| activity(wallet, entry, height))
+                .map(|entry| activity(wallet, entry))
                 .collect(),
             height,
             birthday: wallet.birthday().unwrap_or(0),
@@ -601,7 +600,7 @@ impl State {
     }
 }
 
-fn activity(wallet: &Wallet, entry: &Entry, tip: Option<u32>) -> Activity {
+fn activity(wallet: &Wallet, entry: &Entry) -> Activity {
     let txid = match entry.source {
         Source::Transaction(txid) => Some(txid),
         Source::Coinbase | Source::Deposit(..) => None,
@@ -646,9 +645,6 @@ fn activity(wallet: &Wallet, entry: &Entry, tip: Option<u32>) -> Activity {
             .map(|(_, time)| time)
             .or(sent.map(|sent| sent.time)),
         height,
-        confirmations: height
-            .zip(tip)
-            .map_or(0, |(height, tip)| tip.saturating_sub(height) + 1),
         txid,
         address,
         replaceable: height.is_none()

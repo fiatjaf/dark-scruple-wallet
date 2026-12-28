@@ -38,11 +38,6 @@ use thiserror::Error;
 
 use crate::keys::Keys;
 
-/// Notes can be spent once this many blocks follow the one that has them.
-/// Same as in the node's wallet: it hides when the wallet last synced, and
-/// keeps transactions valid during short reorgs.
-pub const ANCHOR_DEPTH: u32 = 3;
-
 /// Blocks that can be disconnected without scanning again from the birthday
 pub const MAX_REORG: u32 = 100;
 
@@ -359,19 +354,6 @@ impl Wallet {
     fn index_note(&mut self, idx: usize) {
         let nullifier = self.data.notes[idx].note.nullifier(&self.keys.fvk);
         self.by_nullifier.insert(nullifier_bytes(&nullifier), idx);
-    }
-
-    /// [`ANCHOR_DEPTH`], if the tree has a checkpoint for each block that it
-    /// counts
-    fn anchor_depth(&self) -> anyhow::Result<usize> {
-        let is_known = self.tip().is_some_and(|(tip, _)| {
-            (0..=ANCHOR_DEPTH).all(|depth| {
-                tip.checked_sub(depth)
-                    .is_some_and(|height| self.block_hash(height).is_some())
-            })
-        });
-        anyhow::ensure!(is_known, Error::NotEnoughFunds);
-        Ok(ANCHOR_DEPTH as usize)
     }
 
     /// Chain that the wallet is used with. Empty before the first sync.
@@ -884,9 +866,6 @@ impl Wallet {
     /// Notes that can be spent now, the most valuable ones first.
     /// Those that `replaces` spends come before all others.
     fn spendable(&self, replaces: Option<&Outgoing>) -> Vec<&OwnedNote> {
-        let Some((tip, _)) = self.tip() else {
-            return Vec::new();
-        };
         let replaced: BTreeSet<usize> = replaces
             .into_iter()
             .flat_map(|outgoing| &outgoing.compact.actions)
@@ -900,7 +879,6 @@ impl Wallet {
             .enumerate()
             .filter(|(idx, note)| {
                 note.spent.is_none()
-                    && note.height.saturating_add(ANCHOR_DEPTH) <= tip
                     && (replaced.contains(idx)
                         || !self.pending_spends.contains(idx))
             })
@@ -988,7 +966,6 @@ impl Wallet {
         fee: Amount,
         replaces: Option<Txid>,
     ) -> anyhow::Result<Prepared> {
-        let depth = self.anchor_depth()?;
         let total = sum(notes.iter().map(|note| note.note.value()))?;
         let change = sum([order.value(), fee])
             .ok()
@@ -997,7 +974,7 @@ impl Wallet {
         // The transaction is dropped, and changes nothing
         let (tree, _txn) = self.load_tree(self.env.write_txn()?)?;
         let anchor = tree
-            .root_at_checkpoint_depth(Some(depth))?
+            .root_at_checkpoint_depth(Some(0))?
             .context("the anchor is unknown")?;
         let mut builder = types_orchard::Builder::new(
             types_orchard::BundleFlags::ENABLED,
@@ -1006,7 +983,7 @@ impl Wallet {
         )?;
         for note in notes {
             let path = tree
-                .witness_at_checkpoint_depth(note.position.into(), depth)?
+                .witness_at_checkpoint_depth(note.position.into(), 0)?
                 .context("the position of a note is unknown")?;
             builder.add_spend(self.keys.fvk.clone(), note.note, path.into())?;
         }

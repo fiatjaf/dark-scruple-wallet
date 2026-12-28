@@ -44,7 +44,7 @@ pub fn form(app: &App, cx: &Cx<App>) -> El {
     ];
     if app.snapshot.balance.total > app.snapshot.balance.spendable {
         body.push(small(
-            "The rest of your balance needs more confirmations.",
+            "The rest of your balance is waiting for a block.",
             FAINT,
         ));
     }

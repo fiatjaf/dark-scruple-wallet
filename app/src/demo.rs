@@ -129,7 +129,6 @@ fn home(app: &mut App) {
         fee: (kind == Kind::Sent).then_some(Amount::from_grains(1_500)),
         time: Some(now - minutes * 60),
         height,
-        confirmations: height.map_or(0, |height| 48_220 - height + 1),
         txid: Some(id(byte)),
         address: None,
         replaceable: height.is_none(),

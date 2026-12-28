@@ -10,7 +10,7 @@ use dark_scruple_types::{
 };
 use dsw_core::{
     keys::{Keys, generate_phrase},
-    wallet::{ANCHOR_DEPTH, Error, Finished, Order, Source, Wallet},
+    wallet::{Error, Finished, Order, Source, Wallet},
 };
 use temp_dir::TempDir;
 
@@ -184,13 +184,6 @@ fn pay_and_restore() {
     chain.sync(&mut alice.wallet);
     let balance = alice.wallet.balance().unwrap();
     assert_eq!(balance.total, grains(1_000_000));
-    assert_eq!(balance.spendable, Amount::ZERO);
-    let too_early = alice.wallet.prepare(pay(&bob.wallet, 1)).err().unwrap();
-    assert!(is_out_of_funds(&too_early));
-
-    chain.mine_empty(ANCHOR_DEPTH);
-    chain.sync(&mut alice.wallet);
-    let balance = alice.wallet.balance().unwrap();
     assert_eq!(balance.spendable, grains(1_000_000));
     let (max, max_fee) = alice.wallet.max_payment().unwrap();
     assert_eq!(max.checked_add(max_fee), Some(grains(1_000_000)));
@@ -218,7 +211,6 @@ fn pay_and_restore() {
     assert!(bob.wallet.entries().next().unwrap().block.is_none());
 
     chain.mine(Vec::new(), &[&sent.transaction]);
-    chain.mine_empty(ANCHOR_DEPTH);
     chain.sync(&mut alice.wallet);
     chain.sync(&mut bob.wallet);
     assert_eq!(alice.wallet.balance().unwrap().spendable, left);
@@ -242,8 +234,8 @@ fn pay_and_restore() {
 
     // Bob spends what was received, from a wallet that starts later
     let mut late = open(&bob.phrase);
-    late.wallet.restart(CHAIN, Some(chain.state(7))).unwrap();
-    assert_eq!(late.wallet.next_height(), 8);
+    late.wallet.restart(CHAIN, Some(chain.state(5))).unwrap();
+    assert_eq!(late.wallet.next_height(), 6);
     chain.sync(&mut late.wallet);
     assert_eq!(late.wallet.balance().unwrap().spendable, grains(300_000));
     send(&mut late.wallet, pay(&alice.wallet, 200_000));
@@ -282,7 +274,6 @@ fn reorg_and_replace() {
     fork.sync(&mut alice.wallet);
     assert_eq!(alice.wallet.balance().unwrap().total, grains(100_000));
     fork.mine(second, &[]);
-    fork.mine_empty(ANCHOR_DEPTH);
     fork.sync(&mut alice.wallet);
     assert_eq!(alice.wallet.balance().unwrap().spendable, grains(250_000));
 
@@ -337,7 +328,7 @@ fn reorg_and_replace() {
         Some(Error::InconsistentBlocks)
     ));
     assert_eq!(alice.wallet.tip(), before);
-    fork.mine_empty(ANCHOR_DEPTH);
+    fork.mine_empty(1);
     fork.sync(&mut alice.wallet);
     send(&mut alice.wallet, pay(&bob.wallet, 10_000));
 }
@@ -355,8 +346,6 @@ fn deposits() {
     assert!(matches!(entry.source, Source::Deposit(_, 0)));
     assert_eq!(entry.received, grains(100_000));
 
-    chain.mine_empty(ANCHOR_DEPTH);
-    chain.sync(&mut alice.wallet);
     assert_eq!(alice.wallet.entries().count(), 1);
     let sent = send(&mut alice.wallet, pay(&bob.wallet, 30_000));
     chain.mine(Vec::new(), &[&sent.transaction]);
@@ -390,7 +379,6 @@ fn survives_restarts_and_long_scans() {
     assert_eq!(wallet.recent_blocks().len(), 100);
     assert_eq!(wallet.balance().unwrap().spendable, grains(80_000));
     chain.mine(coins(address, &[20_000]), &[]);
-    chain.mine_empty(ANCHOR_DEPTH);
     chain.sync(&mut wallet);
     let order = pay(&wallet, 90_000);
     send(&mut wallet, order);

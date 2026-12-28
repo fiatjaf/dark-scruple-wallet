@@ -375,9 +375,6 @@ pub fn detail(app: &App, cx: &Cx<App>, id: &str) -> El {
     };
     let status = match entry.height {
         None => "Waiting for a block".to_owned(),
-        Some(_) if entry.confirmations < 4 => {
-            format!("{} of 4 confirmations", entry.confirmations)
-        }
         Some(height) => format!("Confirmed in block {height}"),
     };
     let mut facts = card().child(fact("Status", status));
